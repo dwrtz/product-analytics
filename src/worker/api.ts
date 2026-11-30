@@ -11,8 +11,58 @@ import { cleanLimits, limitsOf, capStateOf, LimitsError, NEW_PROJECT_LIMITS, NEW
 import { validateMap } from '../shared/sourcemap';
 import { refOf } from './errors';
 import { uuidv7 } from '../shared/ids';
+import { authorizeRequest, decide, grantAudit, listGrants, revokeGrant } from './oauth';
+import { plotsResponse } from './plots';
+import { evaluateFlagsFor, projectSnippet, recordingPanels, summarizeRecording, verifyInstallation, explainChange } from './mcp/analysis';
+import { fetchItem, searchItems } from './mcp/search';
+import { promptText } from './mcp/prompts';
 
 const readJson = async (req: Request) => { try { return await req.json() as any; } catch { throw new HttpError(400, 'bad_request', 'Body must be JSON.'); } };
+export type RouteDef = { methods: string; path: string };
+/** Every route ownerApi answers, plus the public routes handleApi answers before it. ownerApi dispatches on OWNER_ROUTES. */
+export const PUBLIC_ROUTES: RouteDef[] = [
+  { methods: 'GET', path: '/api/config' }, { methods: 'POST', path: '/api/signup' }, { methods: 'POST', path: '/api/login' }, { methods: 'POST', path: '/api/logout' },
+  { methods: 'GET', path: '/api/me' }, { methods: 'GET', path: '/api/users' },
+  { methods: 'GET', path: '/api/oauth/request' }, { methods: 'POST', path: '/api/oauth/decide' }, { methods: 'GET', path: '/api/oauth/grants' },
+  { methods: 'DELETE', path: '/api/oauth/grants/:id' }, { methods: 'GET', path: '/api/oauth/grants/:id/audit' },
+];
+export const OWNER_ROUTES: RouteDef[] = [
+  { methods: 'GET,POST', path: '/api/personal_api_keys' }, { methods: 'DELETE', path: '/api/personal_api_keys/:id' },
+  { methods: 'GET,POST', path: '/api/projects' }, { methods: 'GET,PATCH,DELETE', path: '/api/projects/:id' },
+  { methods: 'POST', path: '/api/projects/:id/reset_token' }, { methods: 'POST', path: '/api/projects/:id/query' }, { methods: 'POST', path: '/api/projects/:id/sql' },
+  { methods: 'GET', path: '/api/projects/:id/heatmaps' }, { methods: 'GET', path: '/api/projects/:id/heatmaps/urls' }, { methods: 'GET', path: '/api/projects/:id/scroll_depth' },
+  { methods: 'GET,POST', path: '/api/projects/:id/feature_flags/local_evaluation' },
+  { methods: 'GET', path: '/api/projects/:id/events' }, { methods: 'GET', path: '/api/projects/:id/definitions' }, { methods: 'GET', path: '/api/projects/:id/property_values' }, { methods: 'GET', path: '/api/projects/:id/stats' },
+  { methods: 'GET', path: '/api/projects/:id/persons' }, { methods: 'GET,DELETE', path: '/api/projects/:id/persons/:uuid' },
+  { methods: 'GET,POST', path: '/api/projects/:id/insights' }, { methods: 'GET,PATCH,DELETE', path: '/api/projects/:id/insights/:short_id' },
+  { methods: 'GET,POST', path: '/api/projects/:id/dashboards' }, { methods: 'GET,PATCH,DELETE', path: '/api/projects/:id/dashboards/:id' },
+  { methods: 'POST', path: '/api/projects/:id/dashboards/:id/tiles' }, { methods: 'DELETE', path: '/api/projects/:id/dashboards/:id/tiles/:insight_id' },
+  { methods: 'GET,POST', path: '/api/projects/:id/actions' }, { methods: 'GET,PATCH,DELETE', path: '/api/projects/:id/actions/:id' },
+  { methods: 'GET,POST', path: '/api/projects/:id/cohorts' }, { methods: 'GET,PATCH,DELETE', path: '/api/projects/:id/cohorts/:id' },
+  { methods: 'POST', path: '/api/projects/:id/cohorts/:id/calculate' }, { methods: 'GET,POST', path: '/api/projects/:id/cohorts/:id/persons' }, { methods: 'DELETE', path: '/api/projects/:id/cohorts/:id/persons/:uuid' },
+  { methods: 'GET,POST', path: '/api/projects/:id/feature_flags' }, { methods: 'POST', path: '/api/projects/:id/feature_flags/evaluate' }, { methods: 'GET,PATCH,DELETE', path: '/api/projects/:id/feature_flags/:id' },
+  { methods: 'GET,POST', path: '/api/projects/:id/experiments' }, { methods: 'GET,PATCH,DELETE', path: '/api/projects/:id/experiments/:id' }, { methods: 'GET', path: '/api/projects/:id/experiments/:id/results' },
+  { methods: 'GET,POST', path: '/api/projects/:id/surveys' }, { methods: 'GET,PATCH,DELETE', path: '/api/projects/:id/surveys/:id' }, { methods: 'GET', path: '/api/projects/:id/surveys/:id/results' },
+  { methods: 'GET', path: '/api/projects/:id/usage' }, { methods: 'GET', path: '/api/projects/:id/alerts' }, { methods: 'POST', path: '/api/projects/:id/alerts/read' }, { methods: 'POST', path: '/api/projects/:id/alerts/test' },
+  { methods: 'GET', path: '/api/projects/:id/error_issues' }, { methods: 'GET', path: '/api/projects/:id/error_issues/releases' }, { methods: 'GET,PATCH', path: '/api/projects/:id/error_issues/:id' },
+  { methods: 'POST', path: '/api/projects/:id/error_issues/:id/merge' }, { methods: 'POST', path: '/api/projects/:id/error_issues/:id/split' },
+  { methods: 'GET,POST', path: '/api/projects/:id/error_grouping_rules' }, { methods: 'PATCH,DELETE', path: '/api/projects/:id/error_grouping_rules/:id' },
+  { methods: 'GET,POST', path: '/api/projects/:id/error_suppression_rules' }, { methods: 'PATCH,DELETE', path: '/api/projects/:id/error_suppression_rules/:id' },
+  { methods: 'GET', path: '/api/projects/:id/llm/overview' }, { methods: 'GET', path: '/api/projects/:id/llm/traces' }, { methods: 'GET', path: '/api/projects/:id/llm/traces/:trace_id' },
+  { methods: 'GET,POST,PUT', path: '/api/projects/:id/symbol_sets' }, { methods: 'DELETE', path: '/api/projects/:id/symbol_sets/:id' },
+  { methods: 'GET', path: '/api/projects/:id/session_recordings' }, { methods: 'GET,DELETE', path: '/api/projects/:id/session_recordings/:session' },
+  { methods: 'GET', path: '/api/projects/:id/session_recordings/:session/snapshots' },
+  { methods: 'GET', path: '/api/projects/:id/session_recordings/:session/console' }, { methods: 'GET', path: '/api/projects/:id/session_recordings/:session/network' },
+  { methods: 'GET', path: '/api/projects/:id/session_recordings/:session/summary' },
+  { methods: 'GET,POST', path: '/api/projects/:id/plots' }, { methods: 'GET', path: '/api/projects/:id/plots/:plot_id' },
+  { methods: 'GET', path: '/api/projects/:id/plots/:plot_id/chart.png' }, { methods: 'GET', path: '/api/projects/:id/plots/:plot_id/chart.svg' },
+  { methods: 'GET', path: '/api/projects/:id/plots/:plot_id/data.csv' }, { methods: 'POST', path: '/api/projects/:id/plots/:plot_id/save' },
+  { methods: 'GET', path: '/api/projects/:id/snippet' }, { methods: 'GET', path: '/api/projects/:id/verify' }, { methods: 'POST', path: '/api/projects/:id/explain' },
+  { methods: 'POST', path: '/api/search' }, { methods: 'POST', path: '/api/fetch' }, { methods: 'GET', path: '/api/playbooks/:name' },
+];
+export const ROUTES: RouteDef[] = [...PUBLIC_ROUTES, ...OWNER_ROUTES];
+const routeRe = (p: string) => new RegExp('^' + p.replace(/:[a-z_]+/g, '[^/]+') + '$');
+export const matchesRoute = (routes: RouteDef[], method: string, path: string) => routes.some(r => r.methods.split(',').includes(method) && routeRe(r.path).test(path));
 const validTz = (tz: string) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } };
 
 export async function handleApi(req: Request, env: Env, url: URL, appName: string): Promise<Response> {
@@ -33,11 +83,12 @@ export async function handleApi(req: Request, env: Env, url: URL, appName: strin
   const user = auth.user;
   if (path === '/api/me' && m === 'GET') return json({ id: user.id, email: user.email, name: user.name, demo: false });
   if (path === '/api/users' && m === 'GET') return json((await env.DB.prepare('SELECT id, email, name FROM users ORDER BY id').all()).results);
+  if (path.startsWith('/api/oauth/')) return oauthApi(req, env, url, path, m, user);
   return ownerApi(req, env, url, path, m, user);
 }
 
 /** Owner API calls a public-demo visitor may make: reads and the read-only query endpoints. */
-const DEMO_POSTS = [/^\/query$/, /^\/sql$/];
+const DEMO_POSTS = [/^\/query$/, /^\/sql$/, /^\/explain$/, /^\/feature_flags\/evaluate$/, /^\/plots$/];
 async function demoApi(req: Request, env: Env, url: URL, path: string, m: string): Promise<Response> {
   const deny = () => { throw new HttpError(403, 'demo_read_only', 'This is a read-only public demo. Sign in to make changes.'); };
   if (path === '/api/me' && m === 'GET') return json({ id: 0, email: null, name: 'Demo visitor', demo: true });
@@ -47,14 +98,19 @@ async function demoApi(req: Request, env: Env, url: URL, path: string, m: string
     const rows = (await env.DB.prepare('SELECT * FROM projects WHERE public_demo = 1 ORDER BY id').all<ProjectRow>()).results;
     return json(await redact(env, rows.map(projectOut), rows));
   }
+  const visitor = { id: 0, email: '', name: 'Demo visitor', pw_hash: '', pw_salt: '', created_at: '' } as UserRow;
+  if ((path === '/api/search' || path === '/api/fetch') && m === 'POST') {
+    const r = await ownerApi(req, env, url, path, m, visitor);
+    return json(await redact(env, await r.json(), []), r.status);
+  }
+  if (/^\/api\/playbooks\/[^/]+$/.test(path) && m === 'GET') return ownerApi(req, env, url, path, m, visitor);
   const mm = /^\/api\/projects\/(\d+)(\/.*)?$/.exec(path);
   if (!mm) { if (m !== 'GET' && m !== 'HEAD') deny(); throw new HttpError(404, 'not_found'); }
   const project = await env.DB.prepare('SELECT * FROM projects WHERE id = ? AND public_demo = 1').bind(+mm![1]).first<ProjectRow>();
   if (!project) { if (m !== 'GET' && m !== 'HEAD') deny(); throw new HttpError(404, 'not_found', 'No such project.'); }
   const sub = mm![2] ?? '';
   if (m !== 'GET' && m !== 'HEAD' && !(m === 'POST' && DEMO_POSTS.some(r => r.test(sub)))) deny();
-  if (sub === '/feature_flags/local_evaluation' || sub === '/alerts/test') deny();
-  const visitor = { id: 0, email: '', name: 'Demo visitor', pw_hash: '', pw_salt: '', created_at: '' } as UserRow;
+  if (sub === '/feature_flags/local_evaluation' || sub === '/alerts/test' || /\/plots\/[^/]+\/save$/.test(sub)) deny();
   const r = await ownerApi(req, env, url, path, m, visitor);
   if (!(r.headers.get('content-type') ?? '').includes('application/json')) return r;
   return json(await redact(env, await r.json(), [project]), r.status);
@@ -87,6 +143,11 @@ async function redact(env: Env, data: unknown, projects: ProjectRow[]): Promise<
 export const DEMO_TOKEN = 'phc_demo_token_hidden';
 
 async function ownerApi(req: Request, env: Env, url: URL, path: string, m: string, user: UserRow): Promise<Response> {
+  if (!matchesRoute(OWNER_ROUTES, m, path)) throw new HttpError(404, 'not_found');
+  if (path === '/api/search' && m === 'POST') return json(await searchItems(env, await projectsFor(env, user, req), String((await readJson(req)).query ?? '')));
+  if (path === '/api/fetch' && m === 'POST') return json(await fetchItem(env, await projectsFor(env, user, req), String((await readJson(req)).id ?? '')));
+  const book = /^\/api\/playbooks\/([^/]+)$/.exec(path);
+  if (book && m === 'GET') return json({ name: decodeURIComponent(book[1]), text: promptText(decodeURIComponent(book[1]), Object.fromEntries(url.searchParams)) });
 
   if (path === '/api/personal_api_keys') {
     if (m === 'GET') return json((await env.DB.prepare('SELECT id, label, mask, created_at, last_used_at FROM personal_api_keys WHERE user_id = ? ORDER BY id DESC').bind(user.id).all()).results);
@@ -96,7 +157,14 @@ async function ownerApi(req: Request, env: Env, url: URL, path: string, m: strin
   if (mm && m === 'DELETE') { await env.DB.prepare('DELETE FROM personal_api_keys WHERE id = ? AND user_id = ?').bind(+mm[1], user.id).run(); return json({ ok: true }); }
 
   if (path === '/api/projects') {
-    if (m === 'GET') return json((await env.DB.prepare('SELECT * FROM projects ORDER BY id').all<ProjectRow>()).results.map(projectOut));
+    if (m === 'GET') {
+      const rows = (await env.DB.prepare('SELECT * FROM projects ORDER BY id').all<ProjectRow>()).results;
+      // A project-bound OAuth grant sends x-pa-project. It can only narrow this list (R37).
+      const only = req.headers.get('x-pa-project');
+      const list = only ? rows.filter(p => p.id === Number(only)) : rows;
+      if (only && !list.length) throw new HttpError(404, 'not_found', 'No such project.');
+      return json(list.map(projectOut));
+    }
     if (m === 'POST') {
       const b = await readJson(req);
       const name = String(b.name ?? '').trim().slice(0, 100) || 'Default project';
@@ -140,7 +208,7 @@ async function ownerApi(req: Request, env: Env, url: URL, path: string, m: strin
       return json(projectOut(r!));
     }
     if (m === 'DELETE') {
-      await store.destroy(); await deletePrefix(env, chunkPrefix(pid)); await deletePrefix(env, `sourcemaps/${pid}/`); await env.DB.prepare('DELETE FROM projects WHERE id = ?').bind(pid).run(); forgetToken(project.api_token); return json({ ok: true });
+      await store.destroy(); await deletePrefix(env, chunkPrefix(pid)); await deletePrefix(env, `sourcemaps/${pid}/`); await deletePrefix(env, `plots/${pid}/`); await env.DB.prepare('DELETE FROM projects WHERE id = ?').bind(pid).run(); forgetToken(project.api_token); return json({ ok: true });
     }
   }
   if (sub === '/reset_token' && m === 'POST') {
@@ -184,12 +252,12 @@ async function ownerApi(req: Request, env: Env, url: URL, path: string, m: strin
   }
   if (sub === '/insights') {
     if (m === 'GET') return json(await store.listInsights());
-    if (m === 'POST') { const b = await readJson(req); return json(await store.saveInsight(null, b, user.email), 201); }
+    if (m === 'POST') { const b = await readJson(req); assertInsight(b); return json(await store.saveInsight(null, b, user.email), 201); }
   }
   s = /^\/insights\/([^/]+)$/.exec(sub);
   if (s) {
     if (m === 'GET') { const i = await store.getInsight(s[1]); if (!i) throw new HttpError(404, 'not_found'); return json(i); }
-    if (m === 'PATCH') { const i = await store.saveInsight(s[1], await readJson(req), user.email); if (!i) throw new HttpError(404, 'not_found'); return json(i); }
+    if (m === 'PATCH') { const b = await readJson(req); assertInsight(b); const i = await store.saveInsight(s[1], b, user.email); if (!i) throw new HttpError(404, 'not_found'); return json(i); }
     if (m === 'DELETE') { if (!await store.deleteInsight(s[1])) throw new HttpError(404, 'not_found'); return json({ ok: true }); }
   }
   if (sub === '/dashboards') {
@@ -355,7 +423,63 @@ async function ownerApi(req: Request, env: Env, url: URL, path: string, m: strin
     if (!s[2] && m === 'GET') { const r = await store.getRecording(sid); if (!r) throw new HttpError(404, 'not_found'); return json(r); }
     if (!s[2] && m === 'DELETE') { if (!await store.deleteRecording(sid)) throw new HttpError(404, 'not_found'); await deletePrefix(env, chunkPrefix(pid, sid)); return json({ ok: true }); }
   }
+  const extra = await v07Api(req, env, url, m, sub, pid, project, store, user);
+  if (extra) return extra;
   throw new HttpError(404, 'not_found');
+}
+async function projectsFor(env: Env, user: UserRow, req: Request): Promise<ProjectRow[]> {
+  const rows = (await env.DB.prepare('SELECT * FROM projects ORDER BY id').all<ProjectRow>()).results;
+  let list = user.id === 0 ? rows.filter(p => p.public_demo) : rows;
+  const only = req.headers.get('x-pa-project');
+  if (only) { const hit = list.find(p => p.id === Number(only)); if (!hit) throw new HttpError(404, 'not_found', 'No such project.'); list = [hit]; }
+  return list;
+}
+function assertInsight(b: any) {
+  if (b?.query?.kind === 'StaticChart' && JSON.stringify(b.query).length > 1_000_000) throw new HttpError(413, 'payload_too_large', 'A snapshot chart is at most 1 MB.');
+}
+async function v07Api(req: Request, env: Env, url: URL, m: string, sub: string, pid: number, project: ProjectRow, store: ReturnType<typeof storeFor>, user: UserRow): Promise<Response | null> {
+  const plotted = await plotsResponse(env, project, user, m, sub, url, m === 'POST' && sub.startsWith('/plots') ? await readJson(req) : null, req.headers.get('x-pa-client'));
+  if (plotted) return plotted;
+  if (sub === '/snippet' && m === 'GET') return json(projectSnippet(env, project));
+  if (sub === '/verify' && m === 'GET') return json(await verifyInstallation(env, project));
+  if (sub === '/explain' && m === 'POST') { try { return json(await explainChange(env, project, await readJson(req))); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'invalid_query', e instanceof Error ? e.message : String(e)); } }
+  if (sub === '/feature_flags/evaluate' && m === 'POST') return json(await evaluateFlagsFor(project, env, await readJson(req)));
+  const rec = /^\/session_recordings\/([^/]+)\/(console|network|summary)$/.exec(sub);
+  if (rec && m === 'GET') {
+    const sid = decodeURIComponent(rec[1]);
+    if (rec[2] === 'summary') return json(await summarizeRecording(env, project, sid));
+    const panels = await recordingPanels(env, project, sid);
+    return json(rec[2] === 'console' ? panels.logs : panels.reqs);
+  }
+  void user;
+  return null;
+}
+async function oauthApi(req: Request, env: Env, url: URL, path: string, m: string, user: UserRow): Promise<Response> {
+  if (path === '/api/oauth/request' && m === 'GET') return json(await authorizeRequest(env, user, url.searchParams));
+  if (path === '/api/oauth/decide' && m === 'POST') return json(await decide(env, user, await readJson(req)));
+  if (path === '/api/oauth/grants' && m === 'GET') return json(await listGrants(env, user.id));
+  const g = /^\/api\/oauth\/grants\/(\d+)$/.exec(path);
+  if (g && m === 'DELETE') return json(await revokeGrant(env, user.id, +g[1]));
+  const a = /^\/api\/oauth\/grants\/(\d+)\/audit$/.exec(path);
+  if (a && m === 'GET') return json(await grantAudit(env, user.id, +a[1]));
+  throw new HttpError(404, 'not_found');
+}
+/** The same handlers the browser calls, for the MCP tools (R35). A project-bound grant is sent as x-pa-project and can only narrow. */
+export async function runApi(env: Env, auth: { user: UserRow; projectId?: number | null }, method: string, path: string, query: Record<string, string> = {}, body?: unknown, ctx?: { client?: string | null }): Promise<Response> {
+  const u = new URL(path, origin(env));
+  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null) u.searchParams.set(k, String(v));
+  const headers = new Headers();
+  if (auth.projectId != null) headers.set('x-pa-project', String(auth.projectId));
+  if (ctx?.client) headers.set('x-pa-client', ctx.client);
+  let initBody: string | undefined;
+  if (body !== undefined && method !== 'GET' && method !== 'HEAD') { initBody = typeof body === 'string' ? body : JSON.stringify(body); headers.set('content-type', typeof body === 'string' ? 'text/plain' : 'application/json'); }
+  const req = new Request(u, { method, headers, body: initBody });
+  try {
+    return await ownerApi(req, env, u, u.pathname, method, auth.user);
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.code, detail: e.message }, e.status);
+    throw e;
+  }
 }
 function projectOut(p: ProjectRow) {
   let rc: unknown = null; try { rc = p.replay_config ? JSON.parse(p.replay_config) : null; } catch { rc = null; }

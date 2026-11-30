@@ -14,11 +14,11 @@ page, cost estimate and alerts. Events live in SQLite Durable Objects sharded by
 month, so a project is not limited to 10 GB and every count stays exact.
 
 **Spec:** [spekkr.com/dwrtz/product-analytics](https://spekkr.com/dwrtz/product-analytics/)
-(version 0.7.0, also in [`spec/`](spec/)). This repo is the reference
-implementation of that spec up to 0.6.0. Spec 0.7.0 adds an MCP server for
-AI agents (R33-R38); it is specified but not built here yet, so this build
-has no `/mcp` endpoint. To build your own from the spec, tell a coding
-agent:
+(version 0.7.2, also in [`spec/`](spec/)). This repo is the reference
+implementation of that spec through 0.7.2, including `POST /mcp` for AI
+agents. There is no unauthenticated MCP endpoint. Live checks against Grok Bot and ChatGPT (tasks 44 and 53) are
+still to be run on a deployed test instance. To build your own from the
+spec, tell a coding agent:
 
 > Build the spec at https://spekkr.com/dwrtz/product-analytics/start.md
 
@@ -284,6 +284,38 @@ Settings shows the full snippet for your instance. With posthog-node:
   minutes; an event older than the 365-day retention was excluded; 14/14
   checks.
 
+## Connect an agent
+
+The MCP endpoint is `POST <SITE_URL>/mcp` (Streamable HTTP, JSON only).
+`GET` is not a stream. A client that can do OAuth should use it; the
+consent screen asks for Read only, Read and change, or Read, change and
+delete, and can limit the app to one project. Account → Connected apps
+lists the grant and can disconnect it.
+
+- **Grok Bot.** Connect apps → Add a custom connector → Remote HTTPS.
+  Server URL `https://<host>/mcp`, then Authenticate. A second connector
+  can skip OAuth and send `Authorization: Bearer phx_…`.
+- **ChatGPT.** Developer mode, add `https://<host>/mcp` with OAuth. Sign
+  in and choose the access.
+- **Claude.** Add a custom connector with the same URL and OAuth.
+- **Claude Code.** `claude mcp add --transport http analytics https://<host>/mcp`
+- **Cursor.** Add an MCP server with URL `https://<host>/mcp`. Cursor's
+  `cursor://` redirect is accepted.
+- **Personal key.** Create one under Account and send it on every call:
+  `Authorization: Bearer phx_…`. A personal key can reach every project
+  and every scope. An OAuth access token (`pho_…`) works only on `/mcp`.
+
+`MCP_TRACE=1` logs the handshake (no tokens) for the client probe in
+`scripts/mcp-probe.mjs`.
+
+### Upgrade to 0.7.2
+
+Apply D1 migration `migrations/0006_v07.sql` (new tables only), and add
+the `MCP_CALLS` (120 per minute) and `MCP_HEAVY` (20 per minute)
+rate-limit bindings from `wrangler.example.jsonc`. Existing personal keys
+work on `/mcp` immediately. The SDK routes and the signed-out browser
+demo are unchanged. `/mcp` accepts only a personal key or an OAuth token.
+
 ## Not in 0.6
 
 - Data warehouse, CDP / data pipelines and notebooks.
@@ -299,11 +331,12 @@ Settings shows the full snippet for your instance. With posthog-node:
   [`scripts/cold-prune.py`](scripts/cold-prune.py) deletes expired rows
   outside it.
 - Scale and load testing (no published numbers for 10M+ events a month).
-- The MCP server for AI agents from spec 0.7 (`spec/spec.md` R33-R38):
-  specified, not built yet.
 
 ## License
 
 MIT. posthog-js, served from `/static/`, is licensed by PostHog, Inc. under
 Apache-2.0 and MIT; its licence is copied next to it at build time.
 rrweb-player (bundled into `/player.js`) is MIT, by the rrweb authors.
+Plot text uses a Latin-1 subset of Source Sans 3 (OFL-1.1, Adobe); the
+licence is `public/static/fonts/OFL.txt`. The name Source is a Reserved
+Font Name.

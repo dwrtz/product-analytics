@@ -1,5 +1,8 @@
 // The owner web app (spec R13). No framework: small DOM helpers, history routing and SVG charts.
 import settings from '../../spekkr.inputs.json';
+import { collectPanels } from '../shared/replay-panels';
+import { installSnippet } from '../shared/snippet';
+import { modelFromQuery, renderChart } from '../shared/chart';
 
 const APP = settings.app_name;
 type Project = { id: number; name: string; api_token: string; timezone: string; retention_days: number; anonymize_ips: boolean; autocapture_opt_out: boolean; session_recording: boolean; replay_config: any; heatmaps: boolean; limits: any; cap_state: { month: string; events: boolean; replay: boolean }; error_tracking: boolean; public_demo?: boolean; created_at: string };
@@ -278,6 +281,12 @@ function retentionView(res: { results: RetRow[] }) {
       Array.from({ length: cols }, (_, i) => { const v = r.values[i]; if (!v) return h('td', {}); const p = base ? 100 * v.count / base : 0; return h('td', { class: 'num cell', style: `background:color-mix(in srgb, var(--accent) ${Math.round(p * 0.8)}%, white);color:${p > 55 ? '#fff' : 'inherit'}`, title: `${fmt(v.count)} persons` }, `${p.toFixed(1)}%`); })); }))));
 }
 function renderResult(q: any, res: any) {
+  if (q.kind === 'SQLChart' || q.kind === 'StaticChart') {
+    const model = modelFromQuery(q, res, { footer: { project: project().name, range: 'Fixed range', drawn: q.captured_at || '' }, width: 800, height: 420 });
+    const box = h('div', { class: 'chart-svg' });
+    box.innerHTML = renderChart(model);
+    return box;
+  }
   if (q.kind === 'FunnelsQuery') return funnelView(res);
   if (q.kind === 'RetentionQuery') return retentionView(res);
   return trendsView(res, q.trendsFilter?.display ?? 'ActionsLineGraph');
@@ -292,7 +301,7 @@ async function runInsight(q0: any, into: HTMLElement) {
   }
   catch (e) { into.replaceChildren(h('p', { class: 'error' }, e instanceof Error ? e.message : String(e))); }
 }
-const kindName = (k: string) => ({ TrendsQuery: 'Trends', FunnelsQuery: 'Funnel', RetentionQuery: 'Retention' } as Record<string, string>)[k] ?? k;
+const kindName = (k: string) => ({ TrendsQuery: 'Trends', FunnelsQuery: 'Funnel', RetentionQuery: 'Retention', SQLChart: 'SQL chart', StaticChart: 'Snapshot' } as Record<string, string>)[k] ?? k;
 
 // ---------- dashboards ----------
 async function dashboardsPage() {
@@ -320,9 +329,10 @@ async function dashboardPage(id: number) {
   const draw = () => {
     grid.replaceChildren(...(d.insights.length ? d.insights.map((ins: any) => {
       const body = h('div', { class: 'tile-body' });
-      const q = { ...ins.query, dateRange: d.date_from ? { date_from: d.date_from } : ins.query.dateRange };
+      const fixed = ins.query.kind === 'SQLChart' || ins.query.kind === 'StaticChart';
+      const q = fixed ? ins.query : { ...ins.query, dateRange: d.date_from ? { date_from: d.date_from } : ins.query.dateRange };
       runInsight(q, body);
-      return h('section', { class: 'card tile' }, h('header', { class: 'tile-head' }, link(P(`/insights/${ins.short_id}`), ins.name), h('span', { class: 'tag' }, kindName(ins.query.kind)),
+      return h('section', { class: 'card tile' }, h('header', { class: 'tile-head' }, link(P(`/insights/${ins.short_id}`), ins.name), h('span', { class: 'tag' }, kindName(ins.query.kind)), fixed ? h('span', { class: 'tag' }, 'Fixed range') : null,
         h('button', { class: 'link', title: 'Remove from dashboard', 'aria-label': `Remove ${ins.name}`, onclick: async () => { await api(apiP(`/dashboards/${id}/tiles/${ins.id}`), { method: 'DELETE' }); d.insights = d.insights.filter((x: any) => x.id !== ins.id); draw(); } }, '✕')), body);
     }) : [h('p', { class: 'muted empty' }, 'This dashboard is empty. Add a saved insight below.')]));
   };
@@ -345,6 +355,8 @@ async function insightsPage() {
       : h('p', { class: 'muted empty' }, 'No saved insights yet.'));
 }
 function defaultQuery(kind: string): any {
+  if (kind === 'SQLChart') return { kind, query: 'SELECT event, count() AS n FROM events GROUP BY event ORDER BY n DESC LIMIT 20', chart: { type: 'hbar', title: '' } };
+  if (kind === 'StaticChart') return { kind, columns: ['label', 'value'], rows: [], chart: { type: 'table' }, captured_at: new Date().toISOString(), label: 'Snapshot' };
   if (kind === 'FunnelsQuery') return { kind, series: [{ kind: 'EventsNode', event: '$pageview' }, { kind: 'EventsNode', event: '$pageview' }], funnelsFilter: { funnelWindowInterval: 14, funnelWindowIntervalUnit: 'day', funnelOrderType: 'ordered' }, dateRange: { date_from: '-7d' }, properties: [] };
   if (kind === 'RetentionQuery') return { kind, retentionFilter: { targetEntity: { id: '$pageview', type: 'events' }, returningEntity: { id: '$pageview', type: 'events' }, period: 'Day', totalIntervals: 8, retentionType: 'retention_recurring' }, dateRange: { date_from: '-7d' }, properties: [] };
   return { kind: 'TrendsQuery', series: [{ kind: 'EventsNode', event: '$pageview', math: 'total' }], interval: 'day', dateRange: { date_from: '-7d' }, trendsFilter: { display: 'ActionsLineGraph' }, properties: [] };
@@ -373,7 +385,17 @@ async function insightPage(shortId: string | null) {
       withMath && ['sum', 'avg', 'min', 'max', 'median', 'p90'].includes(n.math) ? h('input', { value: n.math_property ?? '', placeholder: 'numeric property', list: 'props-event', 'aria-label': 'Math property', onchange: (e: Event) => { n.math_property = (e.target as HTMLInputElement).value.trim(); refresh(); } }) : null,
       nodes.length > min ? h('button', { class: 'link', type: 'button', 'aria-label': 'Remove', onclick: () => { nodes.splice(i, 1); drawEditor(); refresh(); } }, '✕') : null)),
       h('button', { class: 'link', type: 'button', onclick: () => { nodes.push({ kind: 'EventsNode', event: '$pageview', math: withMath ? 'total' : undefined }); drawEditor(); refresh(); } }, q.kind === 'FunnelsQuery' ? '+ Add step' : '+ Add series'));
-    if (q.kind === 'TrendsQuery') {
+    if (q.kind === 'SQLChart') {
+      q.chart ??= { type: 'line' };
+      parts.push(h('label', {}, 'SQL', h('textarea', { value: q.query ?? '', rows: 6, 'aria-label': 'SQL', onchange: (e: Event) => { q.query = (e.target as HTMLTextAreaElement).value; refresh(); } })));
+      parts.push(h('div', { class: 'row opts' },
+        h('label', {}, 'Chart', h('select', { onchange: (e: Event) => { q.chart.type = (e.target as HTMLSelectElement).value; refresh(); } }, ['line', 'area', 'bar', 'stacked_bar', 'hbar', 'number', 'table'].map(t => opt(t, t, q.chart.type ?? 'line')))),
+        h('label', {}, 'X', h('input', { value: q.chart.x ?? '', 'aria-label': 'X column', onchange: (e: Event) => { q.chart.x = (e.target as HTMLInputElement).value.trim(); refresh(); } })),
+        h('label', {}, 'Y', h('input', { value: (q.chart.y ?? []).join(', '), 'aria-label': 'Y columns', onchange: (e: Event) => { q.chart.y = (e.target as HTMLInputElement).value.split(',').map(s => s.trim()).filter(Boolean); refresh(); } })),
+        h('label', {}, 'Series', h('input', { value: q.chart.series ?? '', 'aria-label': 'Series column', onchange: (e: Event) => { q.chart.series = (e.target as HTMLInputElement).value.trim(); refresh(); } }))));
+    } else if (q.kind === 'StaticChart') {
+      parts.push(h('p', {}, 'Snapshot taken ', q.captured_at ? when(q.captured_at) : '–'));
+    } else if (q.kind === 'TrendsQuery') {
       parts.push(seriesBox('Series', q.series, true, 1));
       q.trendsFilter ??= {};
       parts.push(h('div', { class: 'row opts' },
@@ -402,8 +424,8 @@ async function insightPage(shortId: string | null) {
         h('label', {}, 'Cohort', h('select', { onchange: (e: Event) => { rf.retentionType = (e.target as HTMLSelectElement).value; refresh(); } }, opt('retention_recurring', 'Recurring', rf.retentionType ?? 'retention_recurring'), opt('retention_first_time', 'First time', rf.retentionType)))));
     }
     // Retention counts back totalIntervals periods from today, so it has no date range.
-    if (q.kind !== 'RetentionQuery') parts.push(h('div', { class: 'row opts' }, h('label', {}, 'Date range', rangeSelect(q.dateRange?.date_from ?? '-7d', v => { q.dateRange = { date_from: v }; refresh(); }))));
-    parts.push(h('div', {}, h('h3', {}, 'Filters'), filterEditor(q.properties, refresh)));
+    if (q.kind !== 'RetentionQuery' && q.kind !== 'SQLChart' && q.kind !== 'StaticChart') parts.push(h('div', { class: 'row opts' }, h('label', {}, 'Date range', rangeSelect(q.dateRange?.date_from ?? '-7d', v => { q.dateRange = { date_from: v }; refresh(); }))));
+    if (q.kind !== 'SQLChart' && q.kind !== 'StaticChart') parts.push(h('div', {}, h('h3', {}, 'Filters'), filterEditor(q.properties, refresh)));
     editor.replaceChildren(eventList(), propOptions('event'), propOptions('person'), ...parts.filter(Boolean) as Node[]);
   };
   drawEditor();
@@ -551,10 +573,7 @@ async function flagPage(id: number | null) {
 async function settingsPage() {
   const p = project();
   const stats = await api<any>(apiP('/stats')).catch(() => null);
-  const snippet = `<script>
-  !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="capture identify alias people.set people.set_once set_config register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled onFeatureFlags getFeatureFlag getFeatureFlagPayload reloadFeatureFlags group updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures getActiveMatchingSurveys getSurveys onSessionId".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
-  posthog.init('${p.api_token}', { api_host: '${location.origin}', person_profiles: 'identified_only' })
-</script>`;
+  const snippet = installSnippet(p.api_token, location.origin);
   const copy = (text: string) => h('button', { type: 'button', onclick: (e: Event) => { navigator.clipboard?.writeText(text); (e.target as HTMLElement).textContent = 'Copied'; } }, 'Copy');
   const name = h('input', { value: p.name }) as HTMLInputElement;
   const tz = h('input', { value: p.timezone }) as HTMLInputElement;
@@ -598,7 +617,19 @@ async function accountPage() {
       h('section', { class: 'card' }, h('p', {}, 'Signed in as ', h('b', {}, me!.email))),
       h('section', { class: 'card' }, h('h2', {}, 'Personal API keys'), h('p', { class: 'muted small' }, 'Use a personal key as a Bearer token to call /api from scripts. It acts as you.'), f, err, shown,
         keys.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Label'), h('th', {}, 'Key'), h('th', {}, 'Last used'), h('th', {}))), h('tbody', {}, keys.map(k => h('tr', {}, h('td', {}, k.label || '–'), h('td', {}, h('code', {}, k.mask)), h('td', { class: 'muted' }, ago(k.last_used_at)),
-          h('td', {}, h('button', { class: 'link danger', onclick: async () => { if (!confirm('Revoke this key?')) return; await api(`/api/personal_api_keys/${k.id}`, { method: 'DELETE' }); accountPage(); } }, 'Revoke')))))) : null))));
+          h('td', {}, h('button', { class: 'link danger', onclick: async () => { if (!confirm('Revoke this key?')) return; await api(`/api/personal_api_keys/${k.id}`, { method: 'DELETE' }); accountPage(); } }, 'Revoke')))))) : null),
+      h('section', { class: 'card' }, h('h2', {}, 'Connected apps'), await connectedApps()))));
+}
+async function connectedApps() {
+  const grants = await api<any[]>('/api/oauth/grants');
+  if (!grants.length) return h('p', { class: 'muted' }, 'No apps are connected.');
+  const box = h('div', {});
+  const draw = () => box.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'App'), h('th', {}, 'Access'), h('th', {}, 'Project'), h('th', {}, 'Last used'), h('th', {}))),
+    h('tbody', {}, grants.map(g => h('tr', {}, h('td', {}, g.name || 'App', g.kind === 'dcr' ? h('span', { class: 'tag' }, 'Unverified') : null), h('td', {}, g.scope), h('td', {}, g.project_name || 'All projects'), h('td', { class: 'muted' }, ago(g.last_used_at)),
+      h('td', {}, h('button', { class: 'link', onclick: async () => { const rows = await api<any[]>(`/api/oauth/grants/${g.id}/audit`); box.append(h('pre', { class: 'code' }, rows.length ? rows.map(r => `${r.at} ${r.operation} ${r.ok ? 'ok' : 'failed'}`).join('\n') : 'No changes yet.')); } }, 'Activity'),
+        h('button', { class: 'link danger', onclick: async () => { if (!confirm('Disconnect this app?')) return; await api(`/api/oauth/grants/${g.id}`, { method: 'DELETE' }); accountPage(); } }, 'Disconnect')))))));
+  draw();
+  return box;
 }
 
 // ---------- session replay ----------
@@ -665,13 +696,7 @@ async function replayPage(sid: string) {
   const t0 = snapshots[0].timestamp;
   const consoleBox = h('div', { class: 'devlog' }), netBox = h('div', { class: 'devlog' });
   const logs: any[] = [], reqs: any[] = [];
-  const collect = (evs: any[]) => {
-    for (const e of evs) {
-      if (e.type !== 6) continue;
-      if (e.data?.plugin === 'rrweb/console@1') logs.push({ t: e.timestamp, level: e.data.payload?.level ?? 'log', text: (e.data.payload?.payload ?? []).map((x: string) => { try { const v = JSON.parse(x); return typeof v === 'string' ? v : JSON.stringify(v); } catch { return x; } }).join(' ') });
-      if (e.data?.plugin === 'rrweb/network@1') for (const r of e.data.payload?.requests ?? []) reqs.push({ t: r.timestamp ?? e.timestamp, method: r.method ?? 'GET', status: r.status ?? r.responseStatus ?? '', url: r.name ?? r.url ?? '', ms: r.duration != null ? Math.round(r.duration) : null, type: r.initiatorType ?? '', size: r.transferSize ?? r.encodedBodySize ?? null });
-    }
-  };
+  const collect = (evs: any[]) => { collectPanels(evs, logs, reqs); };
   const jump = (t: number) => { try { player.goto(Math.max(0, t - t0)); } catch { /* not ready */ } };
   const drawPanels = () => {
     consoleBox.replaceChildren(logs.length ? h('ul', { class: 'timeline' }, logs.slice(0, 1000).map(l => h('li', { class: `log-${l.level} clickable`, onclick: () => jump(l.t) }, h('span', { class: 'muted small mono' }, secs(Math.max(0, Math.round((l.t - t0) / 1000)))), ' ', h('span', { class: `tag lvl-${l.level}` }, l.level), ' ', h('span', { class: 'mono small' }, l.text.slice(0, 500))))) : h('p', { class: 'muted' }, 'No console logs captured.'));
@@ -1302,8 +1327,8 @@ async function usagePage() {
         mt.suppressed_exceptions ? stat('Exceptions suppressed', mt.suppressed_exceptions, 'by suppression rules') : null),
       h('p', { class: 'muted small' }, 'Edge counts are batched per Worker isolate and flushed within a few seconds, so they can trail slightly.')),
     h('section', { class: 'card' }, h('h2', {}, 'Requests this month'),
-      h('div', { class: 'stats' }, stat('Capture requests', mt.requests ?? 0), stat('Flags / decide / local evaluation', mt.flag_requests ?? 0), stat('Remote config', mt.config_requests ?? 0), stat('Dashboard API', mt.api_requests ?? 0)),
-      h('p', { class: 'muted small' }, 'All of these are Worker requests and count toward the cost estimate below.')),
+      h('div', { class: 'stats' }, stat('Capture requests', mt.requests ?? 0), stat('Flags / decide / local evaluation', mt.flag_requests ?? 0), stat('Remote config', mt.config_requests ?? 0), stat('Dashboard API', mt.api_requests ?? 0), stat('MCP calls', mt.mcp_calls ?? 0)),
+      h('p', { class: 'muted small' }, 'All of these are Worker requests and count toward the cost estimate below.', u.mcp_rate_limits === false ? ' MCP rate limits are not configured on this instance.' : '')),
     h('section', { class: 'card' }, h('h2', {}, 'Events per day by event type'), total ? stackedBars(labels, series) : h('p', { class: 'muted empty' }, 'No events in this range.'), total ? eventsTable : null),
     h('section', { class: 'card' }, h('h2', {}, 'Session replay'), h('p', { class: 'small' }, h('b', {}, fmt(rtotal.recordings)), ' new recordings · ', h('b', {}, bytes(rtotal.bytes)), ' stored (gzip) · ', h('b', {}, fmt(rtotal.chunks)), ' uploads', rtotal.dropped ? ` · ${fmt(rtotal.dropped)} uploads refused over the cap` : '', ` in the last ${days} days`),
       rtotal.recordings || rtotal.chunks ? stackedBars(labels, replaySeries) : h('p', { class: 'muted empty' }, 'No recordings in this range.')),
@@ -1582,6 +1607,54 @@ async function llmTracePage(id: string) {
   const first = rows.find((n: any) => n.event === '$ai_generation') ?? rows[0]; if (first) { show(first); (wf.children[rows.indexOf(first)] as HTMLElement)?.classList.add('active'); }
 }
 
+async function authorizePage() {
+  let info: any;
+  try { info = await api('/api/oauth/request' + location.search); }
+  catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      const email = h('input', { type: 'email', required: true, autocomplete: 'email' }) as HTMLInputElement;
+      const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password' }) as HTMLInputElement;
+      const err = errBox(); const btn = h('button', { class: 'primary', type: 'submit' }, 'Sign in') as HTMLButtonElement;
+      const form = h('form', { class: 'card' }, h('label', {}, 'Email', email), h('label', {}, 'Password', pw), err, btn);
+      form.addEventListener('submit', busy(btn, async () => { await api('/api/login', { body: { email: email.value, password: pw.value } }); me = null; location.reload(); }, err));
+      return blank(h('h1', {}, 'Sign in to connect an app'), h('p', { class: 'muted' }, 'You will come back to this screen after signing in.'), form);
+    }
+    return blank(h('h1', {}, 'Cannot connect'), h('p', { class: 'error' }, e instanceof Error ? e.message : String(e)));
+  }
+  if (!info.ok) {
+    if (info.unsafe || !info.redirect) return blank(h('h1', {}, 'Cannot connect'), h('p', { class: 'error' }, info.description || 'This app cannot be connected.'));
+    location.href = info.redirect; return;
+  }
+  const scopes = [['read', 'Read only'], ['read write', 'Read and change'], ['read write destructive', 'Read, change and delete']] as const;
+  let scope = info.initial as string;
+  const radios = scopes.map(([v, l]) => h('label', { class: 'switch' }, h('input', { type: 'radio', name: 'scope', value: v, checked: scope === v, onchange: () => { scope = v; } }), l));
+  const proj = h('select', { 'aria-label': 'Projects' }, h('option', { value: '' }, 'All projects'), info.projects.map((p: any) => h('option', { value: p.id }, p.name))) as HTMLSelectElement;
+  const err = errBox();
+  const allow = h('button', { class: 'primary' }, 'Allow') as HTMLButtonElement;
+  const deny = h('button', {}, 'Deny') as HTMLButtonElement;
+  const go = (ok: boolean) => busy(ok ? allow : deny, async () => {
+    const r = await api<{ redirect: string }>('/api/oauth/decide', { body: { request: info.request, allow: ok, scope, project_id: proj.value ? Number(proj.value) : null } });
+    location.href = r.redirect;
+  }, err);
+  allow.addEventListener('click', go(true)); deny.addEventListener('click', go(false));
+  blank(h('h1', {}, 'Connect ', info.client.name),
+    h('p', {}, info.client.host || '', info.client.unverified ? h('span', { class: 'tag' }, 'Unverified app') : null),
+    h('p', { class: 'muted' }, 'Signed in as ', h('b', {}, info.account.email)),
+    h('fieldset', { class: 'card' }, h('legend', {}, 'Access'), ...radios),
+    h('label', {}, 'Projects', proj), err, h('div', { class: 'row' }, allow, deny));
+}
+async function plotPage(id: string) {
+  shell('Plot', [], loading());
+  const p = await api<any>(apiP(`/plots/${encodeURIComponent(id)}`));
+  const box = h('div', { class: 'card chart-svg' });
+  box.innerHTML = renderChart({ ...p.chart, footer: p.chart?.footer ?? { project: project().name, range: p.range, drawn: p.created_at } });
+  shell(p.chart?.title || 'Plot', [
+    h('a', { href: apiP(`/plots/${encodeURIComponent(id)}/chart.png`) }, 'PNG'),
+    h('a', { href: apiP(`/plots/${encodeURIComponent(id)}/chart.svg`) }, 'SVG'),
+    h('a', { href: apiP(`/plots/${encodeURIComponent(id)}/data.csv`) }, 'CSV'),
+  ], h('p', { class: 'muted' }, p.summary), box);
+}
+
 // ---------- router ----------
 async function render() {
   const path = location.pathname;
@@ -1589,6 +1662,7 @@ async function render() {
     if (path === '/login') return await authPage('login');
     if (path === '/signup') return await authPage('signup');
     if (!cfg) cfg = await api('/api/config');
+    if (path === '/oauth/authorize') return await authorizePage();
     if (!me) {
       try { me = await api('/api/me'); } catch (e) { if (e instanceof ApiError && e.status === 401) return nav('/login'); throw e; }
       projects = await api('/api/projects');
@@ -1607,6 +1681,7 @@ async function render() {
     if (sub === '/insights') return await insightsPage();
     if (sub === '/insights/new') return await insightPage(null);
     if ((r = /^\/insights\/([\w-]+)$/.exec(sub))) return await insightPage(r[1]);
+    if ((r = /^\/plots\/([^/]+)$/.exec(sub))) return await plotPage(decodeURIComponent(r[1]));
     if (sub === '/events') return await eventsPage();
     if (sub === '/persons') return await personsPage();
     if ((r = /^\/persons\/([^/]+)$/.exec(sub))) return await personPage(decodeURIComponent(r[1]));

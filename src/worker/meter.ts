@@ -6,7 +6,7 @@
 import { Env, storeFor } from './env';
 import { dayKey } from './usage';
 
-export type MeterKind = 'flags' | 'config' | 'api' | 'edge_dropped_requests' | 'edge_dropped_events' | 'edge_dropped_replay';
+export type MeterKind = 'flags' | 'config' | 'api' | 'mcp' | 'edge_dropped_requests' | 'edge_dropped_events' | 'edge_dropped_replay';
 export type MeterCounts = Partial<Record<MeterKind, number>>;
 export const FLUSH_MS = 2000;
 export const FLUSH_AT = 200;

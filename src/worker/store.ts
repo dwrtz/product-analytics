@@ -382,7 +382,7 @@ export class ProjectStore extends DurableObject<Env> {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
     const n = (k: string) => Math.max(0, Math.floor(Number(c[k]) || 0));
     this.ctx.storage.transactionSync(() => {
-      for (const k of ['flags', 'config', 'api']) if (n(k)) this.bump(day, 'requests', k, n(k), 0, 0);
+      for (const k of ['flags', 'config', 'api', 'mcp']) if (n(k)) this.bump(day, 'requests', k, n(k), 0, 0);
       if (n('edge_dropped_events')) this.bump(day, 'edge_dropped', 'events', n('edge_dropped_events'), 0, 0);
       if (n('edge_dropped_requests')) this.bump(day, 'edge_dropped', 'requests', n('edge_dropped_requests'), 0, 0);
       if (n('edge_dropped_replay')) this.bump(day, 'edge_dropped', 'replay', n('edge_dropped_replay'), 0, 0);
@@ -403,14 +403,14 @@ export class ProjectStore extends DurableObject<Env> {
     const mtd = { events: sum('event'), event_bytes: sum('event', undefined, 'bytes'), requests: sum('requests', ''), recordings: sum('replay', 'recordings'), replay_bytes: sum('replay', 'recordings', 'bytes'), replay_chunks: sum('replay', 'chunks'), emails: sum('email'),
       dropped_events: sum('event', undefined, 'dropped'), dropped_replay_chunks: sum('replay', 'recordings', 'dropped'),
       // 0.6: requests besides capture, and what a cap refused at the edge (design.md "Usage limits")
-      flag_requests: sum('requests', 'flags'), config_requests: sum('requests', 'config'), api_requests: sum('requests', 'api'),
+      flag_requests: sum('requests', 'flags'), config_requests: sum('requests', 'config'), api_requests: sum('requests', 'api'), mcp_calls: sum('requests', 'mcp'),
       edge_dropped_events: sum('edge_dropped', 'events'), edge_dropped_requests: sum('edge_dropped', 'requests'), edge_dropped_replay: sum('edge_dropped', 'replay'),
       suppressed_exceptions: sum('suppressed') };
     const dropped_past_cap = { events: mtd.dropped_events + mtd.edge_dropped_events, requests: mtd.edge_dropped_requests, replay_uploads: mtd.dropped_replay_chunks + mtd.edge_dropped_replay };
     const proj = (n: number) => Math.round(n * scale);
     const cost = estimateCost({ events: proj(mtd.events), event_bytes: proj(mtd.event_bytes), requests: proj(mtd.requests), recordings: proj(mtd.recordings), replay_bytes: proj(mtd.replay_bytes), replay_chunks: proj(mtd.replay_chunks), emails: proj(mtd.emails),
       stored_db_bytes: st.database_bytes, stored_r2_bytes: r2, cold_tier: coldEnabled(this.env),
-      flag_requests: proj(mtd.flag_requests), config_requests: proj(mtd.config_requests), api_requests: proj(mtd.api_requests), edge_dropped_requests: proj(mtd.edge_dropped_requests + mtd.edge_dropped_replay) });
+      flag_requests: proj(mtd.flag_requests), config_requests: proj(mtd.config_requests), api_requests: proj(mtd.api_requests + mtd.mcp_calls), edge_dropped_requests: proj(mtd.edge_dropped_requests + mtd.edge_dropped_replay) });
     const pct = (n: number, c: number | null | undefined) => c === null || c === undefined ? null : c === 0 ? 100 : Math.round(n / c * 1000) / 10;
     return {
       month, days_in_month: dim, days_elapsed: Math.round(elapsed * 10) / 10,
@@ -426,6 +426,8 @@ export class ProjectStore extends DurableObject<Env> {
       storage: { database_bytes: st.database_bytes, r2_bytes: r2 },
       cost: { ...cost, projected_from_days: Math.round(elapsed * 10) / 10, prices: PRICES, assumptions: ASSUMPTIONS },
       email: { configured: emailConfigured(this.env), from: emailConfigured(this.env) ? this.env.ALERT_EMAIL_FROM : null, recipients: L?.alert_emails?.length ? L.alert_emails : 'all users' },
+      event_totals: eventTotals(rows.filter(r => r.kind === 'event')),
+      mcp_rate_limits: !!this.env.MCP_CALLS,
     };
   }
 
@@ -893,7 +895,8 @@ export class ProjectStore extends DurableObject<Env> {
   // ---------- queries ----------
   async query(q: unknown, qc: QueryContext): Promise<unknown> {
     const k = (q as any)?.kind;
-    if (k === 'HogQLQuery' || k === 'SQLQuery') return this.sqlQuery(String((q as any).query ?? ''), qc);
+    if (k === 'HogQLQuery' || k === 'SQLQuery' || k === 'SQLChart') return this.sqlQuery(String((q as any).query ?? ''), qc);
+    if (k === 'StaticChart') return { columns: (q as any).columns ?? [], types: [], results: (q as any).rows ?? [], hasMore: false };
     return runQuery(this.engine(), q, qc);
   }
 
@@ -1483,4 +1486,13 @@ function validateFilters(f: any): string | null {
   }
   for (const [k, v] of Object.entries(f.payloads ?? {})) { try { JSON.parse(String(v)); } catch { return `payload for ${k} is not valid JSON`; } }
   return null;
+}
+function eventTotals(rows: { name: string; count: number; bytes: number; dropped: number }[]) {
+  const m = new Map<string, { count: number; bytes: number; dropped: number }>();
+  for (const r of rows) { const x = m.get(r.name) ?? { count: 0, bytes: 0, dropped: 0 }; x.count += r.count; x.bytes += r.bytes; x.dropped += r.dropped; m.set(r.name, x); }
+  const all = [...m].sort((a, b) => b[1].count - a[1].count);
+  const total = all.reduce((a, b) => a + b[1].count, 0);
+  const top = all.slice(0, 8).map(([event, v]) => ({ event, ...v, share: total ? Math.round(1000 * v.count / total) / 10 : 0 }));
+  const rest = all.slice(8).reduce((a, b) => a + b[1].count, 0);
+  return { total, top, other_events: rest };
 }

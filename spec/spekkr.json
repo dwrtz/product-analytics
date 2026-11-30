@@ -18,7 +18,7 @@
     "self-hosted",
     "cloudflare workers"
   ],
-  "version": "0.7.1",
+  "version": "0.7.2",
   "author": {
     "id": "dwrtz",
     "name": "David Wurtz"
@@ -113,9 +113,14 @@
   "lineage": {},
   "changelog": [
     {
+      "version": "0.7.2",
+      "date": "2026-11-30",
+      "note": "Removed the public demo MCP endpoint."
+    },
+    {
       "version": "0.7.1",
       "date": "2026-11-30",
-      "note": "The OpenAI Responses API was dropped as a target client: the supported MCP clients are Grok Bot connectors and ChatGPT. Removed its compatibility checks, probe, release step, README config and sources; the design choices it justified (personal keys over MCP, tools split by risk, playbooks.get) stay, justified by the two remaining clients."
+      "note": "The OpenAI Responses API was dropped as a target client: the supported MCP clients are Grok Bot connectors and ChatGPT. Removed its compatibility checks, probe, release step, README config and sources; the design choices it justified (personal keys over MCP, tools split by risk, playbooks.get) stay, justified by the two remaining clients. The reference build now includes the MCP server (POST /mcp, OAuth, the 15 tools, plots, confirmations). Live Grok Bot and ChatGPT runs (tasks 44 and 53) are still outstanding."
     },
     {
       "version": "0.7.0",

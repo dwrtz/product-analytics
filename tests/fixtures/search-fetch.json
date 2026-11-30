@@ -1,0 +1,7 @@
+{
+  "captured": false,
+  "note": "Expected search and fetch shape for an insight named Weekly signups in a project named Shop. The test fills ids and absolute URLs.",
+  "search_title": "Insight · Shop · Weekly signups",
+  "fetch_keys": ["id", "metadata", "text", "title", "url"],
+  "metadata_keys": ["created_at", "kind", "project_id", "updated_at"]
+}

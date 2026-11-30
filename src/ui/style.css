@@ -133,3 +133,6 @@ pre.ctx > div { padding: 0 10px; white-space: pre; } pre.ctx > div.hl { backgrou
 .tag.wf-generation { background: #e0e7ff; color: #3730a3; } .tag.wf-span { background: #ecfdf5; color: #065f46; } .tag.wf-embedding { background: #fef3c7; color: #92400e; }
 .msgs { display: flex; flex-direction: column; gap: 6px; } .msg { border-left: 3px solid var(--border); padding-left: 8px; } .msg.role-assistant { border-color: var(--accent); } .msg.role-system { border-color: #f59e0b; }
 pre.code.wrap { white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; }
+.chart-svg svg { max-width: 100%; height: auto; }
+.editor textarea { width: 100%; min-height: 120px; font-family: ui-monospace, monospace; font-size: 13px; }
+fieldset.card { border: 1px solid var(--border); }

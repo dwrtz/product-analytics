@@ -8,15 +8,18 @@
     "dev": "npm run build && npm run db:migrate:local && wrangler dev",
     "test": "node scripts/ensure-config.mjs && vitest run",
     "e2e": "esbuild e2e/e2e.ts --bundle --platform=node --format=esm --target=node22 --outfile=.e2e/e2e.mjs --external:playwright --external:posthog-node --log-level=warning && node .e2e/e2e.mjs",
+    "e2e:mcp": "esbuild e2e/mcp.ts --bundle --platform=node --format=esm --target=node22 --outfile=.e2e/mcp.mjs --external:playwright --log-level=warning && node .e2e/mcp.mjs",
     "typecheck": "node scripts/ensure-config.mjs && node scripts/build-ui.mjs && tsc -p tsconfig.json && tsc -p tsconfig.ui.json",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "@resvg/resvg-wasm": "^2.6.2",
     "lz-string": "^1.5.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.8.4",
     "@cloudflare/workers-types": "^5.20261118.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "esbuild": "^0.28.2",
     "playwright": "^1.65.1",
     "posthog-js": "^1.450.1",

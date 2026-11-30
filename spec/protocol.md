@@ -722,7 +722,6 @@ sources, and which client behaviour is still unverified, are in
 | Path | Methods | Used by |
 |---|---|---|
 | `/mcp` | POST (GET and DELETE: 405) | MCP clients with a personal API key or an OAuth access token |
-| `/mcp/demo` | POST | MCP clients without sign-in, only with `PUBLIC_DEMO=1` (else 404) |
 | `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-protected-resource` | GET | discovery (RFC 9728) |
 | `/.well-known/oauth-authorization-server` | GET | discovery (RFC 8414) |
 | `/oauth/authorize` | GET | the person's browser: the Authorize screen |
@@ -755,7 +754,7 @@ apps, not from web pages.
    "capabilities": {"tools": {"listChanged": false},
                     "resources": {"listChanged": false},
                     "prompts": {"listChanged": false}},
-   "serverInfo": {"name": "<app_name>", "version": "0.7.0"},
+   "serverInfo": {"name": "<app_name>", "version": "0.7.2"},
    "instructions": "<at most 512 characters>"}
   ```
 
@@ -786,12 +785,14 @@ apps, not from web pages.
   (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
   `openWorldHint`, never left to defaults) and
   `_meta.securitySchemes`, for example `[{"type": "oauth2", "scopes":
-  ["read"]}]`. On `/mcp/demo` it is `[{"type": "noauth"}]`.
+  ["read"]}]`. Every tool uses `oauth2`; there is no `noauth` scheme.
 - A result is `{content, structuredContent, isError?}`. `content[0]` is
   always a `text` item; an `image` item (`image/png` or
-  `image/svg+xml`, base64) and a `resource_link` may follow. A failed
-  operation is `isError: true` with `structuredContent` `{error, detail}`
-  and the owner API's codes. A result holding data visitors sent adds
+  `image/svg+xml`, base64) and a `resource_link` may follow.
+  `structuredContent` is always an object. When the owner API returns a
+  JSON array, it is wrapped as `{results: ...}`. A failed operation is
+  `isError: true` with `structuredContent` `{error, detail}` and the
+  owner API's codes. A result holding data visitors sent adds
   `_meta: {"captured_data": true}`.
 - A call beyond the grant's scope is a result, not an HTTP error:
 
