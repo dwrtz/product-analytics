@@ -1,0 +1,22 @@
+{
+  "captured": false,
+  "client": "grok-bot",
+  "note": "Synthetic stand-in for task 44. Real Grok Bot traffic is recorded after this server is deployed to a test instance. Nothing here was observed from a live client.",
+  "assumed": {
+    "protocol": "2025-11-25",
+    "registration": "dcr",
+    "redirect_uri": "https://example.com/cb",
+    "scope": "read write destructive",
+    "resource": "http://app.test/mcp"
+  },
+  "initialize": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": { "tools": {} },
+      "clientInfo": { "name": "grok-bot", "version": "synthetic" }
+    }
+  }
+}

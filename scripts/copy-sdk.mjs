@@ -7,6 +7,9 @@ fs.mkdirSync('public/static', { recursive: true });
 let n = 0;
 for (const f of want) if (fs.existsSync(`${src}/${f}`)) { fs.copyFileSync(`${src}/${f}`, `public/static/${f}`); n++; }
 fs.copyFileSync('node_modules/posthog-js/LICENSE', 'public/static/posthog-js.LICENSE.txt');
+// Plot font (OFL), also imported by the Worker. Kept under /static/fonts with its licence.
+fs.mkdirSync('public/static/fonts', { recursive: true });
+for (const f of fs.readdirSync('src/worker/fonts')) fs.copyFileSync(`src/worker/fonts/${f}`, `public/static/fonts/${f}`);
 const v = JSON.parse(fs.readFileSync('node_modules/posthog-js/package.json', 'utf8')).version;
 fs.writeFileSync('public/static/VERSION.txt', `posthog-js ${v}\n`);
 console.log(`sdk: copied ${n} files from posthog-js ${v}`);

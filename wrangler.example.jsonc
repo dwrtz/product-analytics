@@ -13,7 +13,12 @@
     "producers": [{ "binding": "INGEST", "queue": "product-analytics-ingest" }],
     "consumers": [{ "queue": "product-analytics-ingest", "max_batch_size": 100, "max_batch_timeout": 2, "max_retries": 10, "dead_letter_queue": "product-analytics-ingest-dlq" }]
   },
+  "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "ratelimits": [
+    { "name": "MCP_CALLS", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+    { "name": "MCP_HEAVY", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
+  ],
   "vars": { "SITE_URL": "http://localhost:8787", "ALLOWED_EMAILS": "", "DEFAULT_RETENTION_DAYS": "0" },
   // Optional INGEST_HOSTS var (design.md "Hostnames"): comma-separated extra hostnames that only receive SDK traffic,
   // e.g. "analytics.yoursite.com" routed to this Worker; unset, every hostname serves the full app.
@@ -25,6 +30,8 @@
   // and add "ALERT_EMAIL_FROM": "analytics@yourdomain.com" to vars. Without both, alerts stay in the app.
   // Optional public demo (design.md "Public demo"): add "PUBLIC_DEMO": "1" to vars to let signed-out visitors browse
   // projects marked public_demo (Settings) read-only. Off unless exactly "1". Use synthetic data only.
+  // Optional MCP trace (design.md "Cloudflare config (0.7)"): add "MCP_TRACE": "1" to log handshake fields
+  // (method, path, protocol, client). Tokens, codes and verifiers are never logged. Off unless exactly "1".
   "triggers": { "crons": ["17 3 * * *", "41 * * * *"] },
   "observability": { "enabled": true }
 }

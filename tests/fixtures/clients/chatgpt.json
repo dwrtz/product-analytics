@@ -1,0 +1,22 @@
+{
+  "captured": false,
+  "client": "chatgpt",
+  "note": "Synthetic stand-in for task 44. Real ChatGPT developer-mode traffic is recorded after this server is deployed to a test instance. Nothing here was observed from a live client.",
+  "assumed": {
+    "protocol": "2025-03-26",
+    "registration": "cimd",
+    "redirect_uri": "https://chatgpt.com/connector_platform_oauth_redirect",
+    "scope": "read write destructive",
+    "resource": "http://app.test/mcp"
+  },
+  "initialize": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+      "protocolVersion": "2025-03-26",
+      "capabilities": { "tools": {}, "resources": {} },
+      "clientInfo": { "name": "chatgpt", "version": "synthetic" }
+    }
+  }
+}

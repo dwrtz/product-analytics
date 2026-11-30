@@ -173,22 +173,23 @@ Work in this order. Finish each check before the next task.
     dispatches on, with no change in behaviour. Export `runApi()`. Move
     the console and network parsing to `shared/replay-panels.ts` and use
     it in `replayPage`. Check: `npm test` and `npm run e2e` pass unchanged.
-44. **Compatibility probe (R38).** Before the real tools exist, record what
-    each client actually sends, to settle the points `research.md` "MCP
-    clients (0.7)" marks unverified. Build the endpoint skeleton (both
-    handshakes, JSON only, 405, one `echo` tool returning text, an image
-    and `structuredContent`), the OAuth skeleton (metadata, metadata
-    documents, registration, authorize with a stub consent, token) and
-    `MCP_TRACE`. Deploy it to a test instance and connect a Grok Bot
-    connector and a ChatGPT developer mode connector. Save the traces,
-    tokens removed, as `tests/fixtures/clients/*.json`, and write in
-    `compat07.md` for each client: protocol version, capabilities,
-    registration path, redirect URI, scopes asked for, `resource` sent or
-    not, and whether the image and the annotations reached the model.
-    Check: both fixtures (`grok-bot.json`, `chatgpt.json`) exist;
-    `compat07.md` answers every unverified point or says why it cannot; any
-    answer that contradicts the spec is settled, and the spec updated,
-    before task 45.
+44. **Compatibility probe (R38).** Record what each client actually sends,
+    to settle the points `research.md` "MCP clients (0.7)" marks unverified.
+    The finished server does not keep a temporary `echo` tool: task 45's
+    tools are the ones a client calls, and a plot result already returns
+    text, an image and `structuredContent`. `MCP_TRACE` and
+    `scripts/mcp-probe.mjs` are the probe. Deploy to a test instance and
+    connect a Grok Bot connector and a ChatGPT developer mode connector.
+    Save the traces, tokens removed, as `tests/fixtures/clients/*.json`,
+    and write in `compat07.md` for each client: protocol version,
+    capabilities, registration path, redirect URI, scopes asked for,
+    `resource` sent or not, and whether the image and the annotations
+    reached the model. Until that deploy, the fixtures are synthetic
+    (`"captured": false`) and `compat07.md` says which points are still
+    unanswered. Check: both fixtures (`grok-bot.json`, `chatgpt.json`)
+    exist; `compat07.md` answers every unverified point or says why it
+    cannot; any answer that contradicts the spec is settled, and the spec
+    updated, before the client runs are treated as done.
 45. **MCP endpoint and catalog (R33).** `worker/mcp/server.ts` (five
     revisions, `server/discover`, lists, errors, 405, 421, Origin),
     `catalog.ts` with every row and exclusion, and the four catalog tools

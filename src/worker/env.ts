@@ -34,6 +34,11 @@ export interface Env {
   /** Optional read-only public demo (design.md "Public demo"): "1" lets signed-out visitors browse projects marked
    * public_demo, read-only, with owner-only data redacted. Off by default. */
   PUBLIC_DEMO?: string;
+  /** Optional MCP rate limits (design.md "MCP safety"). Absent: limits are not enforced. */
+  MCP_CALLS?: RateLimit;
+  MCP_HEAVY?: RateLimit;
+  /** "1" logs MCP handshakes with secrets removed (R38). */
+  MCP_TRACE?: string;
 }
 /** One queue message: events for one project, already normalized by the capture endpoint. */
 export type IngestMsg = { pid: number; events?: NormEvent[]; replay?: import('./replay').ReplayMeta[] };

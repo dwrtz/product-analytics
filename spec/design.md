@@ -1483,9 +1483,10 @@ src/worker/png.ts               SVG → PNG with resvg-wasm and the bundled font
   path, query, body)`, which builds a `Request` and calls `ownerApi` (signed
   in) or `demoApi` (demo) exactly as `handleApi` does, minus the cookie
   Origin check, which does not apply to bearer tokens. The JSON response
-  becomes `structuredContent`. Non-2xx becomes `isError` with the same
-  `{error, detail}`. So every rule, limit and redaction of the owner API
-  holds over MCP with no second copy.
+  becomes `structuredContent`. MCP requires that object, so a JSON array
+  from the owner API is wrapped as `{results: ...}`. Non-2xx becomes
+  `isError` with the same `{error, detail}`. So every rule, limit and
+  redaction of the owner API holds over MCP with no second copy.
 - `catalog.ts` is the one list of operations. `design.md`'s catalog table
   is written from it by `scripts/gen-catalog-doc.mjs`, so the two cannot
   drift. The parity test:
@@ -1543,6 +1544,9 @@ Things deliberately left out of MCP:
 - `/feature_flags/local_evaluation`, an SDK route that `flags.evaluate`
   replaces for agents.
 - Every SDK route in `protocol.md`.
+- `chart.png`, `chart.svg` and `data.csv` under a plot. Those are the
+  file bytes of `plots.get`, which the `plot` tool already returns, so
+  they are not separate operations.
 
 The API can also do a few things the web app cannot, and MCP keeps them:
 editing an experiment's fields, deleting a person but keeping their
@@ -1675,8 +1679,129 @@ Agent-only operations (R36), in the same catalog:
 | `items.search`, `items.fetch` | `search`, `fetch` | R |
 | `playbooks.get` (the prompts' text, for clients without prompts) | | R |
 
-That is 100 parity operations and 11 agent-only ones, 111 in all.
-`plots.create` appears in both lists because it also fills the chart gap.
+That is 101 parity operations (including `plots.create`) and 10 further
+
+<!-- catalog:generated:start -->
+
+Generated from `src/worker/mcp/catalog.ts`. Do not edit by hand; run `node scripts/gen-catalog-doc.mjs`.
+
+| Operation | Class | Method | Path |
+|---|---|---|---|
+| `instance.config` | read | GET | `/api/config` |
+| `instance.me` | read | GET | `/api/me` |
+| `instance.users` | read | GET | `/api/users` |
+| `projects.list` | read | GET | `/api/projects` |
+| `projects.create` | write | POST | `/api/projects` |
+| `projects.get` | read | GET | `/api/projects/:project_id` |
+| `projects.stats` | read | GET | `/api/projects/:project_id/stats` |
+| `projects.snippet` | read | GET | `/api/projects/:project_id/snippet` |
+| `projects.update` | dynamic | PATCH | `/api/projects/:project_id` |
+| `projects.reset_token` | destructive | POST | `/api/projects/:project_id/reset_token` |
+| `projects.delete` | destructive | DELETE | `/api/projects/:project_id` |
+| `insights.run` | read, heavy | POST | `/api/projects/:project_id/query` |
+| `plots.create` | read, heavy | POST | `/api/projects/:project_id/plots` |
+| `insights.list` | read | GET | `/api/projects/:project_id/insights` |
+| `insights.get` | read | GET | `/api/projects/:project_id/insights/:short_id` |
+| `insights.create` | write | POST | `/api/projects/:project_id/insights` |
+| `insights.update` | write | PATCH | `/api/projects/:project_id/insights/:short_id` |
+| `insights.delete` | destructive | DELETE | `/api/projects/:project_id/insights/:short_id` |
+| `dashboards.add_tile` | write | POST | `/api/projects/:project_id/dashboards/:id/tiles` |
+| `dashboards.list` | read | GET | `/api/projects/:project_id/dashboards` |
+| `dashboards.create` | write | POST | `/api/projects/:project_id/dashboards` |
+| `dashboards.get` | read | GET | `/api/projects/:project_id/dashboards/:id` |
+| `dashboards.update` | write | PATCH | `/api/projects/:project_id/dashboards/:id` |
+| `dashboards.remove_tile` | write | DELETE | `/api/projects/:project_id/dashboards/:id/tiles/:insight_id` |
+| `dashboards.delete` | destructive | DELETE | `/api/projects/:project_id/dashboards/:id` |
+| `events.list` | read | GET | `/api/projects/:project_id/events` |
+| `definitions.get` | read | GET | `/api/projects/:project_id/definitions` |
+| `properties.values` | read | GET | `/api/projects/:project_id/property_values` |
+| `persons.list` | read | GET | `/api/projects/:project_id/persons` |
+| `persons.get` | read | GET | `/api/projects/:project_id/persons/:uuid` |
+| `persons.delete` | destructive | DELETE | `/api/projects/:project_id/persons/:uuid` |
+| `sql.run` | read, heavy | POST | `/api/projects/:project_id/sql` |
+| `flags.list` | read | GET | `/api/projects/:project_id/feature_flags` |
+| `flags.get` | read | GET | `/api/projects/:project_id/feature_flags/:id` |
+| `flags.create` | write | POST | `/api/projects/:project_id/feature_flags` |
+| `flags.update` | dynamic | PATCH | `/api/projects/:project_id/feature_flags/:id` |
+| `flags.delete` | destructive | DELETE | `/api/projects/:project_id/feature_flags/:id` |
+| `experiments.list` | read | GET | `/api/projects/:project_id/experiments` |
+| `experiments.get` | read | GET | `/api/projects/:project_id/experiments/:id` |
+| `experiments.results` | read | GET | `/api/projects/:project_id/experiments/:id/results` |
+| `experiments.create` | write | POST | `/api/projects/:project_id/experiments` |
+| `experiments.update` | write | PATCH | `/api/projects/:project_id/experiments/:id` |
+| `experiments.launch` | destructive | PATCH | `/api/projects/:project_id/experiments/:id` |
+| `experiments.stop` | destructive | PATCH | `/api/projects/:project_id/experiments/:id` |
+| `experiments.delete` | destructive | DELETE | `/api/projects/:project_id/experiments/:id` |
+| `surveys.list` | read | GET | `/api/projects/:project_id/surveys` |
+| `surveys.get` | read | GET | `/api/projects/:project_id/surveys/:id` |
+| `surveys.results` | read | GET | `/api/projects/:project_id/surveys/:id/results` |
+| `surveys.create` | write | POST | `/api/projects/:project_id/surveys` |
+| `surveys.update` | dynamic | PATCH | `/api/projects/:project_id/surveys/:id` |
+| `surveys.launch` | destructive | PATCH | `/api/projects/:project_id/surveys/:id` |
+| `surveys.stop` | destructive | PATCH | `/api/projects/:project_id/surveys/:id` |
+| `surveys.resume` | destructive | PATCH | `/api/projects/:project_id/surveys/:id` |
+| `surveys.delete` | destructive | DELETE | `/api/projects/:project_id/surveys/:id` |
+| `actions.list` | read | GET | `/api/projects/:project_id/actions` |
+| `actions.get` | read | GET | `/api/projects/:project_id/actions/:id` |
+| `actions.create` | write | POST | `/api/projects/:project_id/actions` |
+| `actions.update` | write | PATCH | `/api/projects/:project_id/actions/:id` |
+| `actions.delete` | destructive | DELETE | `/api/projects/:project_id/actions/:id` |
+| `cohorts.list` | read | GET | `/api/projects/:project_id/cohorts` |
+| `cohorts.get` | read | GET | `/api/projects/:project_id/cohorts/:id` |
+| `cohorts.members` | read | GET | `/api/projects/:project_id/cohorts/:id/persons` |
+| `cohorts.create` | write | POST | `/api/projects/:project_id/cohorts` |
+| `cohorts.update` | write | PATCH | `/api/projects/:project_id/cohorts/:id` |
+| `cohorts.add_members` | write | POST | `/api/projects/:project_id/cohorts/:id/persons` |
+| `cohorts.remove_member` | write | DELETE | `/api/projects/:project_id/cohorts/:id/persons/:uuid` |
+| `cohorts.calculate` | write | POST | `/api/projects/:project_id/cohorts/:id/calculate` |
+| `cohorts.delete` | destructive | DELETE | `/api/projects/:project_id/cohorts/:id` |
+| `recordings.list` | read | GET | `/api/projects/:project_id/session_recordings` |
+| `recordings.get` | read | GET | `/api/projects/:project_id/session_recordings/:session` |
+| `recordings.snapshots` | read | GET | `/api/projects/:project_id/session_recordings/:session/snapshots` |
+| `recordings.console` | read | GET | `/api/projects/:project_id/session_recordings/:session/console` |
+| `recordings.network` | read | GET | `/api/projects/:project_id/session_recordings/:session/network` |
+| `recordings.delete` | destructive | DELETE | `/api/projects/:project_id/session_recordings/:session` |
+| `heatmaps.urls` | read | GET | `/api/projects/:project_id/heatmaps/urls` |
+| `heatmaps.get` | read | GET | `/api/projects/:project_id/heatmaps` |
+| `heatmaps.scroll_depth` | read | GET | `/api/projects/:project_id/scroll_depth` |
+| `usage.get` | read | GET | `/api/projects/:project_id/usage` |
+| `alerts.list` | read | GET | `/api/projects/:project_id/alerts` |
+| `alerts.mark_read` | write | POST | `/api/projects/:project_id/alerts/read` |
+| `alerts.test` | destructive, heavy | POST | `/api/projects/:project_id/alerts/test` |
+| `errors.list` | read | GET | `/api/projects/:project_id/error_issues` |
+| `errors.releases` | read | GET | `/api/projects/:project_id/error_issues/releases` |
+| `errors.get` | read | GET | `/api/projects/:project_id/error_issues/:id` |
+| `errors.update` | write | PATCH | `/api/projects/:project_id/error_issues/:id` |
+| `errors.merge` | destructive | POST | `/api/projects/:project_id/error_issues/:id/merge` |
+| `errors.split` | destructive | POST | `/api/projects/:project_id/error_issues/:id/split` |
+| `errors.grouping_rules.list` | read | GET | `/api/projects/:project_id/error_grouping_rules` |
+| `errors.grouping_rules.create` | write | POST | `/api/projects/:project_id/error_grouping_rules` |
+| `errors.grouping_rules.update` | write | PATCH | `/api/projects/:project_id/error_grouping_rules/:id` |
+| `errors.grouping_rules.delete` | destructive | DELETE | `/api/projects/:project_id/error_grouping_rules/:id` |
+| `errors.suppression_rules.list` | read | GET | `/api/projects/:project_id/error_suppression_rules` |
+| `errors.suppression_rules.create` | destructive | POST | `/api/projects/:project_id/error_suppression_rules` |
+| `errors.suppression_rules.update` | dynamic | PATCH | `/api/projects/:project_id/error_suppression_rules/:id` |
+| `errors.suppression_rules.delete` | destructive | DELETE | `/api/projects/:project_id/error_suppression_rules/:id` |
+| `sourcemaps.list` | read | GET | `/api/projects/:project_id/symbol_sets` |
+| `sourcemaps.upload` | write | PUT | `/api/projects/:project_id/symbol_sets` |
+| `sourcemaps.delete` | destructive | DELETE | `/api/projects/:project_id/symbol_sets/:id` |
+| `llm.overview` | read | GET | `/api/projects/:project_id/llm/overview` |
+| `llm.traces` | read | GET | `/api/projects/:project_id/llm/traces` |
+| `llm.trace` | read | GET | `/api/projects/:project_id/llm/traces/:trace_id` |
+| `plots.get` | read | GET | `/api/projects/:project_id/plots/:plot_id` |
+| `plots.list` | read | GET | `/api/projects/:project_id/plots` |
+| `plots.save` | write | POST | `/api/projects/:project_id/plots/:plot_id/save` |
+| `insights.explain_change` | read, heavy | POST | `/api/projects/:project_id/explain` |
+| `recordings.summary` | read, heavy | GET | `/api/projects/:project_id/session_recordings/:session/summary` |
+| `projects.verify_installation` | read | GET | `/api/projects/:project_id/verify` |
+| `flags.evaluate` | read | POST | `/api/projects/:project_id/feature_flags/evaluate` |
+| `items.search` | read | POST | `/api/search` |
+| `items.fetch` | read | POST | `/api/fetch` |
+| `playbooks.get` | read | GET | `/api/playbooks/:name` |
+
+<!-- catalog:generated:end -->
+agent-only operations, 111 distinct names. `plots.create` is listed with
+the agent-only tools as well because it also fills the chart gap.
 
 ## MCP tools (`worker/mcp/tools.ts`, 0.7)
 
@@ -1765,7 +1890,8 @@ EventsQuery. Each comes with a worked example built from
 ```sql
 CREATE TABLE oauth_clients (id TEXT PRIMARY KEY,              -- metadata-document URL or a random id for registered clients
   kind TEXT NOT NULL,                                          -- 'cimd' | 'dcr'
-  name TEXT, uri TEXT, logo_uri TEXT, redirect_uris TEXT NOT NULL, created_at TEXT NOT NULL, fetched_at TEXT);
+  name TEXT, uri TEXT, logo_uri TEXT, redirect_uris TEXT NOT NULL, created_at TEXT NOT NULL, fetched_at TEXT,
+  register_ip TEXT);                                           -- set for dynamic registration; counts the 10-an-hour limit
 CREATE TABLE oauth_grants (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   client_id TEXT NOT NULL REFERENCES oauth_clients(id), scope TEXT NOT NULL,
   project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,  -- null = all projects
@@ -1838,8 +1964,9 @@ CREATE TABLE mcp_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NO
   tiles use `renderChart`, inserting its SVG.
 - PNG: `@resvg/resvg-wasm`, initialized once per isolate, renders at the
   requested size at 2× for sharpness. Text uses one bundled OFL font
-  (Latin and Latin-1, regular and bold, about 150 KB, with its licence in
-  `public/static/fonts/`). Glyphs it lacks render as boxes, which is noted
+  (a Latin-1 subset of Adobe Source Sans 3, regular and bold, about 82 KB
+  together, with its licence in `public/static/fonts/`). Glyphs it lacks
+  render as boxes, which is noted
   in `spec.md` "Out of scope for 0.7".
 - Storage: R2 `REPLAY` bucket, `plots/<pid>/<plot_id>/` holding
   `plot.json` (source, resolved chart settings, data, project time zone,

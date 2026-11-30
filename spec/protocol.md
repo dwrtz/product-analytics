@@ -755,7 +755,7 @@ apps, not from web pages.
    "capabilities": {"tools": {"listChanged": false},
                     "resources": {"listChanged": false},
                     "prompts": {"listChanged": false}},
-   "serverInfo": {"name": "<app_name>", "version": "0.7.0"},
+   "serverInfo": {"name": "<app_name>", "version": "0.7.1"},
    "instructions": "<at most 512 characters>"}
   ```
 
@@ -789,9 +789,11 @@ apps, not from web pages.
   ["read"]}]`. On `/mcp/demo` it is `[{"type": "noauth"}]`.
 - A result is `{content, structuredContent, isError?}`. `content[0]` is
   always a `text` item; an `image` item (`image/png` or
-  `image/svg+xml`, base64) and a `resource_link` may follow. A failed
-  operation is `isError: true` with `structuredContent` `{error, detail}`
-  and the owner API's codes. A result holding data visitors sent adds
+  `image/svg+xml`, base64) and a `resource_link` may follow.
+  `structuredContent` is always an object. When the owner API returns a
+  JSON array, it is wrapped as `{results: ...}`. A failed operation is
+  `isError: true` with `structuredContent` `{error, detail}` and the
+  owner API's codes. A result holding data visitors sent adds
   `_meta: {"captured_data": true}`.
 - A call beyond the grant's scope is a result, not an HTTP error:
 

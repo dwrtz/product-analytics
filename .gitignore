@@ -2,7 +2,9 @@ node_modules
 .wrangler
 .dev.vars
 wrangler.jsonc
-public/static
+public/static/*
+!public/static/fonts/
+!public/static/fonts/**
 src/worker/ui.gen.ts
 .e2e
 test-results

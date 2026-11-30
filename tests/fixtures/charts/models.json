@@ -1,0 +1,265 @@
+{
+  "line": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "line",
+    "series": [
+      {
+        "name": "Signups",
+        "data": [
+          2,
+          5,
+          3,
+          8
+        ],
+        "labels": [
+          "Mon",
+          "Tue",
+          "Wed",
+          "Thu"
+        ]
+      }
+    ]
+  },
+  "area": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "area",
+    "series": [
+      {
+        "name": "Signups",
+        "data": [
+          2,
+          5,
+          3,
+          8
+        ],
+        "labels": [
+          "Mon",
+          "Tue",
+          "Wed",
+          "Thu"
+        ]
+      }
+    ]
+  },
+  "bar": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "bar",
+    "series": [
+      {
+        "name": "Signups",
+        "data": [
+          2,
+          5,
+          3
+        ],
+        "labels": [
+          "Mon",
+          "Tue",
+          "Wed"
+        ]
+      }
+    ]
+  },
+  "stacked_bar": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "stacked_bar",
+    "stack": "normal",
+    "series": [
+      {
+        "name": "A",
+        "data": [
+          2,
+          4
+        ],
+        "labels": [
+          "Mon",
+          "Tue"
+        ]
+      },
+      {
+        "name": "B",
+        "data": [
+          1,
+          3
+        ],
+        "labels": [
+          "Mon",
+          "Tue"
+        ]
+      }
+    ]
+  },
+  "hbar": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "hbar",
+    "series": [
+      {
+        "name": "Chrome",
+        "data": [
+          12
+        ]
+      },
+      {
+        "name": "Firefox",
+        "data": [
+          4
+        ]
+      }
+    ]
+  },
+  "number": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "number",
+    "series": [
+      {
+        "name": "Signups",
+        "data": [
+          42
+        ]
+      }
+    ]
+  },
+  "funnel": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "funnel",
+    "steps": [
+      {
+        "name": "View",
+        "count": 100
+      },
+      {
+        "name": "Signup",
+        "count": 40
+      }
+    ]
+  },
+  "retention": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "retention",
+    "cohorts": [
+      {
+        "label": "Mar 1",
+        "values": [
+          10,
+          6,
+          4
+        ]
+      },
+      {
+        "label": "Mar 2",
+        "values": [
+          8,
+          5,
+          3
+        ]
+      }
+    ]
+  },
+  "scatter": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "scatter",
+    "series": [
+      {
+        "name": "Signups",
+        "data": [
+          1,
+          4,
+          2
+        ],
+        "labels": [
+          "Mon",
+          "Tue",
+          "Wed"
+        ]
+      }
+    ]
+  },
+  "table": {
+    "title": "Signups",
+    "footer": {
+      "project": "Shop",
+      "range": "-7d",
+      "drawn": "2026-01-01 00:00 UTC"
+    },
+    "width": 800,
+    "height": 400,
+    "type": "table",
+    "columns": [
+      "event",
+      "count"
+    ],
+    "rows": [
+      [
+        "$pageview",
+        10
+      ],
+      [
+        "signup",
+        4
+      ]
+    ]
+  }
+}

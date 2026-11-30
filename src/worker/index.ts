@@ -7,6 +7,9 @@ import { handleLegacyCapture, handleV1Capture, handleAiMultipart, LEGACY_PATHS, 
 import { handleConfig, handleFlags, handleStub, handleSurveys, handleLocalEvaluation } from './sdk';
 import { handleApi } from './api';
 import { handleSnapshots, chunkPrefix, deletePrefix } from './replay';
+import { handleMcp } from './mcp/server';
+import { authorizationServer, handleRegister, handleRevoke, handleToken, protectedResource } from './oauth';
+import { expirePlots } from './plots';
 import ui from './ui.gen';
 export { ProjectStore } from './store';
 export { EventShard } from './shard';
@@ -20,7 +23,24 @@ async function route(req: Request, env: Env, ectx?: ExecutionContext): Promise<R
   const url = new URL(req.url);
   const path = url.pathname;
   const bare = path.length > 1 ? path.replace(/\/+$/, '') : path;
-  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
+  const mcpPath = bare === '/mcp' || bare === '/mcp/demo' || bare.startsWith('/.well-known/oauth-') || bare === '/oauth/token' || bare === '/oauth/register' || bare === '/oauth/revoke';
+  if (req.method === 'OPTIONS' && !mcpPath) return new Response(null, { status: 204, headers: cors(req) });
+  if (mcpPath) {
+    if (ingestHost(env, url)) return json({ error: 'wrong_host', detail: 'This hostname only receives SDK traffic; the dashboard and owner API are served at SITE_URL.' }, 421);
+    if (bare === '/mcp' || bare === '/mcp/demo') return handleMcp(req, env, url, bare === '/mcp/demo', ectx);
+    if (bare === '/.well-known/oauth-protected-resource' || bare === '/.well-known/oauth-protected-resource/mcp') {
+      if (req.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET' } });
+      const resource = bare.endsWith('/mcp') ? origin(env) + '/mcp' : origin(env);
+      return json(protectedResource(env, ui.appName, resource));
+    }
+    if (bare === '/.well-known/oauth-authorization-server') {
+      if (req.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET' } });
+      return json(authorizationServer(env));
+    }
+    if (bare === '/oauth/register') return handleRegister(req, env);
+    if (bare === '/oauth/token') return handleToken(req, env);
+    if (bare === '/oauth/revoke') return handleRevoke(req, env);
+  }
   if (LEGACY_PATHS.has(bare) && (req.method === 'POST' || req.method === 'GET')) return handleLegacyCapture(req, env, url, ectx);
   if (bare === V1_PATH && req.method === 'POST') return handleV1Capture(req, env, ectx);
   if (bare === AI_V1_PATH && req.method === 'POST') return handleV1Capture(req, env, ectx, true);
@@ -114,5 +134,7 @@ export default {
       for (const sid of gone) await deletePrefix(env, chunkPrefix(p.id, sid));
     }
     await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(new Date().toISOString()).run();
+    await env.DB.prepare('DELETE FROM mcp_audit WHERE at < ?').bind(new Date(Date.now() - 90 * 86400_000).toISOString()).run();
+    try { await expirePlots(env); } catch (e) { console.error('plots', e instanceof Error ? e.message : String(e)); }
   },
 } satisfies ExportedHandler<Env, IngestMsg>;
