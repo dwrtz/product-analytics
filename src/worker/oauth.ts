@@ -149,7 +149,17 @@ export async function handleRegister(req: Request, env: Env): Promise<Response> 
     .bind(id, 'dcr', name, uri, logo, JSON.stringify(uris), now, ip).run();
   const issued = Math.floor(Date.parse(now) / 1000);
   trace(env, { registration: 'dcr', redirect_uri: uris[0], scope: scope ?? 'read write' });
-  return json({ client_id: id, client_id_issued_at: issued, client_name: name, client_uri: uri, logo_uri: logo, redirect_uris: uris, grant_types: grants, response_types: responses, ...(scope !== undefined ? { scope } : {}), token_endpoint_auth_method: 'none', application_type: b.application_type === 'native' ? 'native' : 'web' }, 201, { 'cache-control': 'no-store' });
+  // Omit null or empty optional strings. The MCP SDK's Zod schema rejects null (expected string, received null).
+  return json({
+    client_id: id, client_id_issued_at: issued,
+    ...(name ? { client_name: name } : {}),
+    ...(uri ? { client_uri: uri } : {}),
+    ...(logo ? { logo_uri: logo } : {}),
+    redirect_uris: uris, grant_types: grants, response_types: responses,
+    ...(scope !== undefined ? { scope } : {}),
+    token_endpoint_auth_method: 'none',
+    application_type: b.application_type === 'native' ? 'native' : 'web',
+  }, 201, { 'cache-control': 'no-store' });
 }
 
 const SCOPES = ['read', 'write', 'destructive'] as const;
