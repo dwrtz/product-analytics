@@ -11,7 +11,7 @@ import { createPlot, savePlot } from '../plots';
 import { explainChange, summarizeRecording } from './analysis';
 import { searchItems, fetchItem } from './search';
 
-export type McpAuth = { user: UserRow; via: 'key' | 'oauth' | 'demo'; principal: string; scope: Set<string>; projectId: number | null; clientName: string | null; demo?: boolean };
+export type McpAuth = { user: UserRow; via: 'key' | 'oauth'; principal: string; scope: Set<string>; projectId: number | null; clientName: string | null };
 export type ToolOut = { content: any[]; structuredContent?: Record<string, unknown>; isError?: boolean; _meta?: Record<string, unknown>; resultType?: string; elicitation?: unknown };
 
 const ann = (readOnly: boolean, idempotent: boolean, destructive = false, openWorld = false) => ({ readOnlyHint: readOnly, destructiveHint: destructive, idempotentHint: idempotent, openWorldHint: openWorld });
@@ -39,9 +39,8 @@ export const TOOLS: Tool[] = [
   { name: 'fetch', title: 'Fetch', description: 'Fetch one item by an id from search.', inputSchema: schema({ id: { type: 'string' } }, ['id']), outputSchema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' }, metadata: { type: 'object' } }, required: ['id', 'title', 'text', 'url', 'metadata'], additionalProperties: true }, annotations: ann(true, true), scope: 'read' },
 ];
 
-export function toolList(demo: boolean) {
-  const list = demo ? TOOLS.filter(t => t.scope === 'read' && t.name !== 'save_plot') : TOOLS;
-  return list.map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, outputSchema: t.outputSchema, annotations: t.annotations, _meta: { securitySchemes: demo ? [{ type: 'noauth' }] : [{ type: 'oauth2', scopes: [t.scope] }] } }));
+export function toolList() {
+  return TOOLS.map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, outputSchema: t.outputSchema, annotations: t.annotations, _meta: { securitySchemes: [{ type: 'oauth2', scopes: [t.scope] }] } }));
 }
 
 const CAPTURED = new Set(['properties', '$el_text', '$ai_input', '$ai_output_choices', 'answer', 'answers', '$survey_response', 'response']);
@@ -96,17 +95,13 @@ function finish(data: unknown, prose: string, extra: { image?: { mime: string; b
 const fail = (error: string, detail: string, more: Record<string, unknown> = {}): ToolOut => ({ isError: true, content: [{ type: 'text', text: textOf(detail) }], structuredContent: { error, detail, ...more } });
 
 async function projectsOf(env: Env, auth: McpAuth): Promise<ProjectRow[]> {
-  if (auth.demo) return (await env.DB.prepare('SELECT * FROM projects WHERE public_demo = 1 ORDER BY id').all<ProjectRow>()).results;
   if (auth.projectId) { const p = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(auth.projectId).first<ProjectRow>(); return p ? [p] : []; }
   return (await env.DB.prepare('SELECT * FROM projects ORDER BY id').all<ProjectRow>()).results;
 }
 async function projectOf(env: Env, auth: McpAuth, id: number | null): Promise<ProjectRow | null> {
   if (id == null) return null;
   if (auth.projectId && id !== auth.projectId) return null;
-  const p = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(id).first<ProjectRow>();
-  if (!p) return null;
-  if (auth.demo && !p.public_demo) return null;
-  return p;
+  return env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(id).first<ProjectRow>();
 }
 function pidOf(auth: McpAuth, args: Record<string, unknown>): number | null {
   const given = args.project_id != null ? Number(args.project_id) : null;
@@ -115,15 +110,12 @@ function pidOf(auth: McpAuth, args: Record<string, unknown>): number | null {
 }
 
 async function rate(env: Env, auth: McpAuth, heavy: boolean): Promise<ToolOut | null> {
-  const key = auth.demo ? auth.principal : auth.principal;
-  const hits = auth.demo ? 4 : 1;
+  const key = auth.principal;
   for (const binding of (heavy ? ['MCP_CALLS', 'MCP_HEAVY'] : ['MCP_CALLS']) as ('MCP_CALLS' | 'MCP_HEAVY')[]) {
     const lim = env[binding];
     if (!lim) continue;
-    for (let i = 0; i < hits; i++) {
-      const r = await lim.limit({ key });
-      if (!r.success) return fail('rate_limited', 'Too many MCP calls. Try again shortly.', { retry_after: 60 });
-    }
+    const r = await lim.limit({ key });
+    if (!r.success) return fail('rate_limited', 'Too many MCP calls. Try again shortly.', { retry_after: 60 });
   }
   return null;
 }
@@ -135,7 +127,7 @@ function scopeFail(env: Env, cls: OpClass): ToolOut {
 
 export async function callTool(env: Env, auth: McpAuth, name: string, args: any, ctx: { version: string; meta: any; ip: string; wait?: ExecutionContext }): Promise<ToolOut> {
   const tool = TOOLS.find(t => t.name === name);
-  if (!tool || (auth.demo && tool.scope !== 'read')) return fail('unknown_tool', `Unknown tool ${name}.`);
+  if (!tool) return fail('unknown_tool', `Unknown tool ${name}.`);
   if (!auth.scope.has(tool.scope) && auth.via !== 'key') return scopeFail(env, tool.scope);
   const a = args && typeof args === 'object' ? args : {};
   const heavy = name === 'run_query' || name === 'run_sql' || name === 'plot' || name === 'explain_change' || name === 'summarize_recording' || name === 'call_destructive' || (name === 'call_read' && (HEAVY.has(String(a.operation)) || (a.operation === 'dashboards.get' && a.args?.run)));
@@ -382,7 +374,6 @@ async function runDashboard(env: Env, auth: McpAuth, project: ProjectRow, args: 
   return finish({ ...d, results }, `${d.name}: ${results.length} tiles.`);
 }
 async function audit(env: Env, auth: McpAuth, projectId: number | null, operationName: string, target: string, cls: OpClass, ok: boolean) {
-  if (auth.demo) return;
   await env.DB.prepare('INSERT INTO mcp_audit (user_id, principal, client, project_id, operation, target, class, ok, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(auth.user.id, auth.principal, auth.clientName, projectId, operationName, String(target).slice(0, 300), cls, ok ? 1 : 0, nowIso()).run();
 }

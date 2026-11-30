@@ -17,7 +17,7 @@ describe('recorded handshakes', () => {
       expect(r.headers.get('content-type'), fx.client).toContain('application/json');
       expect(r.headers.get('mcp-session-id'), fx.client).toBeNull();
       expect(r.json.result.protocolVersion, fx.client).toBe(fx.assumed.protocol);
-      expect(r.json.result.serverInfo.version).toBe('0.7.1');
+      expect(r.json.result.serverInfo.version).toBe('0.7.2');
       expect(r.text.includes('event:'), fx.client).toBe(false);
     }
   });

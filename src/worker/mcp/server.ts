@@ -7,7 +7,7 @@ import { callTool, toolList, type McpAuth } from './tools';
 import { readPlot } from '../plots';
 import ui from '../ui.gen';
 
-export const SERVER_VERSION = '0.7.1';
+export const SERVER_VERSION = '0.7.2';
 export const PROTOCOL_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'];
 const SERVER_INFO = { name: '', version: SERVER_VERSION };
 const MAX_BODY = 32 * 1024 * 1024;
@@ -15,13 +15,12 @@ const MAX_BODY = 32 * 1024 * 1024;
 const rpc = (id: unknown, result: unknown, extra: Record<string, string> = {}) => json({ jsonrpc: '2.0', id: id ?? null, result }, 200, extra);
 const rpcError = (id: unknown, code: number, message: string, data?: unknown) => json({ jsonrpc: '2.0', id: id ?? null, error: data === undefined ? { code, message } : { code, message, data } });
 
-export async function handleMcp(req: Request, env: Env, url: URL, demo: boolean, ectx?: ExecutionContext): Promise<Response> {
+export async function handleMcp(req: Request, env: Env, url: URL, ectx?: ExecutionContext): Promise<Response> {
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
   const len = Number(req.headers.get('content-length') || 0);
   if (len > MAX_BODY) return json({ error: 'payload_too_large' }, 413);
   const originHeader = req.headers.get('origin');
   if (originHeader && originHeader !== origin(env)) return json({ error: 'bad_origin', detail: 'Origin does not match SITE_URL.' }, 403);
-  if (demo && env.PUBLIC_DEMO !== '1') return json({ error: 'not_found' }, 404);
   const headerVersion = req.headers.get('mcp-protocol-version');
   const raw = await req.text();
   if (raw.length > MAX_BODY) return json({ error: 'payload_too_large' }, 413);
@@ -29,17 +28,11 @@ export async function handleMcp(req: Request, env: Env, url: URL, demo: boolean,
   try { body = JSON.parse(raw); } catch { return rpcError(null, -32700, 'Parse error'); }
   // A batch is not a request this server can run, with or without a credential (protocol.md section 23).
   if (Array.isArray(body)) return rpcError(null, -32600, 'Batch requests are not supported');
-  let auth: McpAuth | null = null;
-  if (!demo) {
-    const header = req.headers.get('authorization') ?? '';
-    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-    const principal: McpPrincipal | null = token ? await authenticateMcp(env, token) : null;
-    if (!principal) return json({ error: token ? 'invalid_token' : 'unauthenticated', detail: 'Send a personal API key or an OAuth access token.' }, 401, { 'www-authenticate': wwwAuthenticate(env, !!token) });
-    auth = principal;
-  } else {
-    const ip = req.headers.get('cf-connecting-ip') || '0.0.0.0';
-    auth = { user: { id: 0, email: '', name: 'Demo', pw_hash: '', pw_salt: '', created_at: '' }, via: 'demo', principal: `ip:${ip}`, scope: new Set(['read']), projectId: null, clientName: 'demo', demo: true };
-  }
+  const header = req.headers.get('authorization') ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const principal: McpPrincipal | null = token ? await authenticateMcp(env, token) : null;
+  if (!principal) return json({ error: token ? 'invalid_token' : 'unauthenticated', detail: 'Send a personal API key or an OAuth access token.' }, 401, { 'www-authenticate': wwwAuthenticate(env, !!token) });
+  const auth: McpAuth = principal;
   if (!body || body.jsonrpc !== '2.0' || typeof body.method !== 'string') return rpcError(body?.id ?? null, -32600, 'Invalid request');
   const metaVersion = body.params?._meta?.['io.modelcontextprotocol/protocolVersion'];
   let version = '2025-03-26';
@@ -64,16 +57,16 @@ export async function handleMcp(req: Request, env: Env, url: URL, demo: boolean,
   }
   if (body.method === 'ping') return rpc(id, decorate(version, {}));
   if (body.method === 'server/discover') return rpc(id, decorate(version, { protocolVersions: PROTOCOL_VERSIONS, serverInfo: { name: ui.appName, version: SERVER_VERSION }, instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false } } }));
-  if (body.method === 'tools/list') return rpc(id, decorate(version, { tools: toolList(demo) }, true));
+  if (body.method === 'tools/list') return rpc(id, decorate(version, { tools: toolList() }, true));
   if (body.method === 'tools/call') {
     const name = String(body.params?.name ?? '');
     const args = body.params?.arguments ?? {};
-    const result = await callTool(env, auth!, name, args, { version, meta: body.params?._meta, ip: req.headers.get('cf-connecting-ip') || '0.0.0.0', wait: ectx });
+    const result = await callTool(env, auth, name, args, { version, meta: body.params?._meta, ip: req.headers.get('cf-connecting-ip') || '0.0.0.0', wait: ectx });
     return rpc(id, decorate(version, result));
   }
   if (body.method === 'resources/list') return rpc(id, decorate(version, { resources: [{ uri: 'analytics://docs/query', name: 'Query guide', mimeType: 'text/markdown' }, { uri: 'analytics://docs/sql', name: 'SQL guide', mimeType: 'text/markdown' }] }, true));
   if (body.method === 'resources/templates/list') return rpc(id, decorate(version, { resourceTemplates: [{ uriTemplate: 'analytics://projects/{id}/schema', name: 'Project schema', mimeType: 'application/json' }, { uriTemplate: 'analytics://docs/{topic}', name: 'Docs', mimeType: 'text/markdown' }, { uriTemplate: 'analytics://projects/{id}/plots/{plot_id}', name: 'Plot', mimeType: 'image/png' }] }, true));
-  if (body.method === 'resources/read') return rpc(id, decorate(version, await readResource(env, auth!, String(body.params?.uri ?? ''))));
+  if (body.method === 'resources/read') return rpc(id, decorate(version, await readResource(env, auth, String(body.params?.uri ?? ''))));
   if (body.method === 'prompts/list') return rpc(id, decorate(version, { prompts: PROMPTS.map(p => ({ name: p.name, title: p.title, description: p.description, arguments: p.args.map(x => ({ name: x.name, description: x.description, required: !!x.required })) })) }, true));
   if (body.method === 'prompts/get') {
     const name = String(body.params?.name ?? '');
@@ -108,8 +101,8 @@ async function readResource(env: Env, auth: McpAuth, uri: string) {
   if (plot) {
     const pid = +plot[1];
     if (auth.projectId && auth.projectId !== pid) return { contents: [{ uri, mimeType: 'text/plain', text: 'No such plot.' }], isError: true };
-    const project = await env.DB.prepare('SELECT public_demo FROM projects WHERE id = ?').bind(pid).first<{ public_demo?: number }>();
-    if (!project || (auth.demo && !project.public_demo)) return { contents: [{ uri, mimeType: 'text/plain', text: 'No such plot.' }], isError: true };
+    const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ?').bind(pid).first<{ id: number }>();
+    if (!project) return { contents: [{ uri, mimeType: 'text/plain', text: 'No such plot.' }], isError: true };
     const rec = await readPlot(env, pid, plot[2]);
     if (!rec) return { contents: [{ uri, mimeType: 'text/plain', text: 'No such plot.' }], isError: true };
     const png = await env.REPLAY.get(`plots/${plot[1]}/${plot[2]}/chart.png`);

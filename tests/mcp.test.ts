@@ -48,7 +48,7 @@ describe('protocol', () => {
     const v26 = await rpc('/mcp', { jsonrpc: '2.0', id: 7, method: 'initialize', params: { protocolVersion: '2026-07-28', capabilities: {}, clientInfo: { name: 't', version: '0' }, _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } } }, auth);
     expect(v26.json.result.protocolVersion).toBe('2026-07-28');
     expect(v26.json.result.resultType).toBe('complete');
-    expect(v26.json.result._meta['io.modelcontextprotocol/serverInfo'].version).toBe('0.7.1');
+    expect(v26.json.result._meta['io.modelcontextprotocol/serverInfo'].version).toBe('0.7.2');
     const list = await rpc('/mcp', { jsonrpc: '2.0', id: 8, method: 'tools/list', params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } } }, auth);
     expect(list.json.result.ttlMs).toBe(60000);
     expect(list.json.result.cacheScope).toBe('private');
@@ -58,6 +58,11 @@ describe('protocol', () => {
   });
 
   it('requires a credential, rejects a foreign Origin, a huge body and an ingest host', async () => {
+    const demo = await call('/mcp/demo', { method: 'POST', body: JSON.stringify(initBody()) });
+    const unknown = await call('/not-a-route', { method: 'POST', body: '{}' });
+    expect(demo.status).toBe(404);
+    expect(demo.status).toBe(unknown.status);
+    expect(await demo.json()).toEqual(await unknown.json());
     const anon = await rpc('/mcp', initBody());
     expect(anon.status).toBe(401);
     expect(anon.headers.get('www-authenticate')).toContain('resource_metadata="http://app.test/.well-known/oauth-protected-resource/mcp"');

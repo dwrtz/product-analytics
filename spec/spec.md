@@ -1017,8 +1017,7 @@ server with the official MCP client (the R37 check).
   `offline_access` scope needed.
 - Each tool lists `_meta.securitySchemes: [{type: "oauth2", scopes:
   [...]}]` with the scope its calls need (`call_read` needs `read`, and so
-  on), which ChatGPT uses to decide when to ask the person to link. On
-  `/mcp/demo` the read tools list `[{type: "noauth"}]`.
+  on), which ChatGPT uses to decide when to ask the person to link.
 - `GET /oauth/authorize` is a web app screen. A signed-out person signs in
   first and comes back. The screen names the client and its host. Clients
   registered without a metadata document are marked "Unverified app". It
@@ -1035,10 +1034,9 @@ server with the official MCP client (the R37 check).
   `/api/*` rejects them with 401.
 - Account gains "Connected apps": client, access, projects, connected,
   last used, Revoke, and the app's last 50 changes (R37 audit).
-- Public demo: with `PUBLIC_DEMO=1`, `POST /mcp/demo` serves the read
-  tools (no `save_plot`, `call_write` or `call_destructive`) without
-  sign-in, over `public_demo` projects only, with the same redaction as
-  the demo API (R32). With `PUBLIC_DEMO` off, `/mcp/demo` is 404.
+- There is no unauthenticated MCP path. `/mcp` accepts only a personal
+  API key or an OAuth access token. `/mcp/demo` is not a route. The
+  read-only public demo stays the signed-out browser (R32).
 
 Check: `tests/mcp-auth.test.ts` (401 and its header; personal key; both
 protected resource documents and the server metadata; full code flow with
@@ -1049,8 +1047,9 @@ accepted and one listing only `private_key_jwt` is refused; registration
 without `application_type` and with `client_secret_basic` both give a
 `none` client; `cursor://` and loopback redirects on any port pass,
 `javascript:` fails; `securitySchemes` on every tool; scope and project
-limits; revoke; `ALLOWED_EMAILS`; OAuth token on `/api` is 401; `/mcp/demo`
-reads, redaction and missing write tools); `tests/mcp-compat.test.ts`
+limits; revoke; `ALLOWED_EMAILS`; OAuth token on `/api` is 401;
+`POST /mcp` without a credential is 401 and `POST /mcp/demo` is the same
+404 as any other unknown route); `tests/mcp-compat.test.ts`
 replays each real client's recorded discovery, registration and token
 requests (`tasks.md` task 44); the e2e signs in through the consent screen
 with Playwright.
@@ -1232,9 +1231,8 @@ against the `/flags` vectors).
 - Limits per credential (Workers rate-limiting bindings): 120 calls a
   minute, of which 20 may be heavy calls (`run_query`, `run_sql`, `plot`,
   `explain_change`, `summarize_recording`, `dashboards.get` with `run`,
-  every destructive call). `/mcp/demo` has the same limits per IP,
-  divided by four. Over a limit, the tool result is `rate_limited` with
-  `retry_after`.
+  every destructive call). Over a limit, the tool result is `rate_limited`
+  with `retry_after`.
 - Output limits: text up to 8,000 characters, `structuredContent` up to
   200 KB, each captured string value up to 1,000 characters (marked as
   clipped), images up to 1 MB, raw snapshots only through
@@ -1286,8 +1284,7 @@ screen), then checks each of these:
     one with no OAuth and the header `Authorization: Bearer phx_…`.
   - **ChatGPT**: a custom MCP server in developer mode (or as an app) at
     the same URL, with "OAuth" (ChatGPT uses its Client ID Metadata
-    Document when the server offers one, so that is the path to test);
-    and `/mcp/demo` with "No authentication" where the demo is on.
+    Document when the server offers one, so that is the path to test).
 
   Claude Code, Cursor and MCP Inspector are checked by hand too
   (`design.md` "Tests (0.7)").

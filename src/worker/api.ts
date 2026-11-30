@@ -465,7 +465,7 @@ async function oauthApi(req: Request, env: Env, url: URL, path: string, m: strin
   throw new HttpError(404, 'not_found');
 }
 /** The same handlers the browser calls, for the MCP tools (R35). A project-bound grant is sent as x-pa-project and can only narrow. */
-export async function runApi(env: Env, auth: { user: UserRow; demo?: boolean; projectId?: number | null }, method: string, path: string, query: Record<string, string> = {}, body?: unknown, ctx?: { client?: string | null }): Promise<Response> {
+export async function runApi(env: Env, auth: { user: UserRow; projectId?: number | null }, method: string, path: string, query: Record<string, string> = {}, body?: unknown, ctx?: { client?: string | null }): Promise<Response> {
   const u = new URL(path, origin(env));
   for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null) u.searchParams.set(k, String(v));
   const headers = new Headers();
@@ -475,7 +475,6 @@ export async function runApi(env: Env, auth: { user: UserRow; demo?: boolean; pr
   if (body !== undefined && method !== 'GET' && method !== 'HEAD') { initBody = typeof body === 'string' ? body : JSON.stringify(body); headers.set('content-type', typeof body === 'string' ? 'text/plain' : 'application/json'); }
   const req = new Request(u, { method, headers, body: initBody });
   try {
-    if (auth.demo) return await demoApi(req, env, u, u.pathname, method);
     return await ownerApi(req, env, u, u.pathname, method, auth.user);
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.code, detail: e.message }, e.status);

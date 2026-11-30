@@ -526,10 +526,10 @@ answers, each with the reason.
   and CI can send one; ChatGPT cannot, so it uses OAuth. Neither keys nor
   OAuth grants can be created, listed or revoked over MCP: only a person in
   the web app manages credentials.
-- **Public demo over MCP.** With `PUBLIC_DEMO=1`, `/mcp/demo` serves the
-  read tools over demo projects without sign-in. It is a separate URL so
-  that `/mcp` always answers 401, which is what starts a client's
-  sign-in. ChatGPT can add it with "No authentication".
+- **No anonymous MCP (0.7.2).** `/mcp` always requires a personal API
+  key or an OAuth access token, which is what starts a client's sign-in.
+  There is no demo MCP URL. The read-only public demo stays a signed-out
+  browser (R32).
 - **`search` and `fetch`.** Both are provided, in OpenAI's exact shapes,
   over saved insights, dashboards, persons, recordings, error issues,
   flags, experiments, surveys, cohorts and actions. ChatGPT's deep

@@ -1453,7 +1453,7 @@ src/shared/replay-panels.ts     console and network rows from rrweb events (used
 src/worker/png.ts               SVG → PNG with resvg-wasm and the bundled font
 ```
 
-- `index.ts` routes `POST /mcp` and `POST /mcp/demo` before `/api/`.
+- `index.ts` routes `POST /mcp` before `/api/`.
   `server.ts` reads one JSON-RPC message per POST. A batch (allowed only
   in 2025-03-26) gets `-32600`; no known client sends one. Notifications
   and responses get 202 with no body. Requests always get
@@ -1480,8 +1480,8 @@ src/worker/png.ts               SVG → PNG with resvg-wasm and the bundled font
   Everything else (images, resources, prompts) is sent or offered to
   everyone and is safe to ignore.
 - Operations run in-process. `api.ts` exports `runApi(env, auth, method,
-  path, query, body)`, which builds a `Request` and calls `ownerApi` (signed
-  in) or `demoApi` (demo) exactly as `handleApi` does, minus the cookie
+  path, query, body)`, which builds a `Request` and calls `ownerApi`
+  exactly as `handleApi` does for a signed-in owner, minus the cookie
   Origin check, which does not apply to bearer tokens. The JSON response
   becomes `structuredContent`. MCP requires that object, so a JSON array
   from the owner API is wrapped as `{results: ...}`. Non-2xx becomes
@@ -1881,7 +1881,7 @@ EventsQuery. Each comes with a worked example built from
   (marker, clipping).
 - Both answer as OpenAI asks: `structuredContent` is the object, and the
   single text item is the same object as JSON. Both run under `read`
-  scope, are listed on `/mcp/demo` over demo projects, and are operations
+  scope, and are operations
   `items.search` and `items.fetch` so tests and the audit see them like
   any other call.
 
@@ -2075,8 +2075,7 @@ example: "4 min 12 s, 2 min 40 s active, 3 pages. 2 console errors. POST
   (id 3): 1.2M events, 4,210 persons, 312 recordings, 18 insights. This
   cannot be undone."
 - Rate limiting uses two Workers rate-limiting bindings, `MCP_CALLS`
-  (120 per 60 s) and `MCP_HEAVY` (20 per 60 s), keyed by principal (or
-  `ip:<CF-Connecting-IP>` for `/mcp/demo`, at a quarter of the limit). The
+  (120 per 60 s) and `MCP_HEAVY` (20 per 60 s), keyed by principal. The
   bindings are per location and eventually consistent. That is enough to
   stop runaway loops, which is their job; they are not billing.
 - Clipping walks each result once. Strings from captured fields (an
@@ -2193,8 +2192,7 @@ random and hashed, and nothing is signed. One optional variable,
 - Before release, check by hand against a deployed instance with these
   real clients (task 53 lists the steps):
   - Grok Bot (connector with OAuth, and with a `phx_` header);
-  - ChatGPT developer mode (OAuth through its metadata document;
-    `/mcp/demo` with no auth);
+  - ChatGPT developer mode (OAuth through its metadata document);
   - MCP Inspector;
   - Claude Code (`claude mcp add --transport http analytics
     https://<host>/mcp`);

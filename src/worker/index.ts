@@ -23,11 +23,11 @@ async function route(req: Request, env: Env, ectx?: ExecutionContext): Promise<R
   const url = new URL(req.url);
   const path = url.pathname;
   const bare = path.length > 1 ? path.replace(/\/+$/, '') : path;
-  const mcpPath = bare === '/mcp' || bare === '/mcp/demo' || bare.startsWith('/.well-known/oauth-') || bare === '/oauth/token' || bare === '/oauth/register' || bare === '/oauth/revoke';
+  const mcpPath = bare === '/mcp' || bare.startsWith('/.well-known/oauth-') || bare === '/oauth/token' || bare === '/oauth/register' || bare === '/oauth/revoke';
   if (req.method === 'OPTIONS' && !mcpPath) return new Response(null, { status: 204, headers: cors(req) });
   if (mcpPath) {
     if (ingestHost(env, url)) return json({ error: 'wrong_host', detail: 'This hostname only receives SDK traffic; the dashboard and owner API are served at SITE_URL.' }, 421);
-    if (bare === '/mcp' || bare === '/mcp/demo') return handleMcp(req, env, url, bare === '/mcp/demo', ectx);
+    if (bare === '/mcp') return handleMcp(req, env, url, ectx);
     if (bare === '/.well-known/oauth-protected-resource' || bare === '/.well-known/oauth-protected-resource/mcp') {
       if (req.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET' } });
       const resource = bare.endsWith('/mcp') ? origin(env) + '/mcp' : origin(env);

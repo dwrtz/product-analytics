@@ -17,7 +17,7 @@ Tasks 44 and 53 ask for traces from a live Grok Bot connector and a live ChatGPT
 | Elicitation | Unknown. Form confirmation is added only on a 2026-07-28 request whose `_meta` asks for elicitation. Every other revision gets the preview and `confirm_token` in the result. |
 | Annotations and approval | Unknown. All four annotations are set on every tool. Destructive work is a separate tool and still needs a confirm token. |
 | SSE on `POST` | The server never sends `text/event-stream`. `GET` and `DELETE` are 405. |
-| Tool count and result size | 15 tools (12 on `/mcp/demo`). Text is capped at 8,000 characters and `structuredContent` at 200 KB. |
+| Tool count and result size | 15 tools. Text is capped at 8,000 characters and `structuredContent` at 200 KB. |
 
 ## ChatGPT (unverified until a live run)
 

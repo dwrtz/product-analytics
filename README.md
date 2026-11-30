@@ -14,9 +14,9 @@ page, cost estimate and alerts. Events live in SQLite Durable Objects sharded by
 month, so a project is not limited to 10 GB and every count stays exact.
 
 **Spec:** [spekkr.com/dwrtz/product-analytics](https://spekkr.com/dwrtz/product-analytics/)
-(version 0.7.1, also in [`spec/`](spec/)). This repo is the reference
-implementation of that spec through 0.7.1, including `POST /mcp` for AI
-agents. Live checks against Grok Bot and ChatGPT (tasks 44 and 53) are
+(version 0.7.2, also in [`spec/`](spec/)). This repo is the reference
+implementation of that spec through 0.7.2, including `POST /mcp` for AI
+agents. There is no unauthenticated MCP endpoint. Live checks against Grok Bot and ChatGPT (tasks 44 and 53) are
 still to be run on a deployed test instance. To build your own from the
 spec, tell a coding agent:
 
@@ -296,8 +296,7 @@ lists the grant and can disconnect it.
   Server URL `https://<host>/mcp`, then Authenticate. A second connector
   can skip OAuth and send `Authorization: Bearer phx_…`.
 - **ChatGPT.** Developer mode, add `https://<host>/mcp` with OAuth. Sign
-  in and choose the access. `/mcp/demo` is the no-auth connector, and only
-  exists when `PUBLIC_DEMO=1`.
+  in and choose the access.
 - **Claude.** Add a custom connector with the same URL and OAuth.
 - **Claude Code.** `claude mcp add --transport http analytics https://<host>/mcp`
 - **Cursor.** Add an MCP server with URL `https://<host>/mcp`. Cursor's
@@ -309,12 +308,13 @@ lists the grant and can disconnect it.
 `MCP_TRACE=1` logs the handshake (no tokens) for the client probe in
 `scripts/mcp-probe.mjs`.
 
-### Upgrade to 0.7.1
+### Upgrade to 0.7.2
 
-Apply D1 migration `migrations/0006_v07.sql`, and add the `MCP_CALLS`
-(120 per minute) and `MCP_HEAVY` (20 per minute) rate-limit bindings from
-`wrangler.example.jsonc`. Existing personal keys work on `/mcp`
-immediately. The SDK routes are unchanged.
+Apply D1 migration `migrations/0006_v07.sql` (new tables only), and add
+the `MCP_CALLS` (120 per minute) and `MCP_HEAVY` (20 per minute)
+rate-limit bindings from `wrangler.example.jsonc`. Existing personal keys
+work on `/mcp` immediately. The SDK routes and the signed-out browser
+demo are unchanged. `/mcp` accepts only a personal key or an OAuth token.
 
 ## Not in 0.6
 

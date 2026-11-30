@@ -18,7 +18,7 @@
     "self-hosted",
     "cloudflare workers"
   ],
-  "version": "0.7.1",
+  "version": "0.7.2",
   "author": {
     "id": "dwrtz",
     "name": "David Wurtz"
@@ -112,6 +112,11 @@
   },
   "lineage": {},
   "changelog": [
+    {
+      "version": "0.7.2",
+      "date": "2026-11-30",
+      "note": "Removed the public demo MCP endpoint."
+    },
     {
       "version": "0.7.1",
       "date": "2026-11-30",

@@ -224,9 +224,9 @@ Work in this order. Finish each check before the next task.
     `projects.verify_installation`, `flags.evaluate` and
     `projects.snippet`; `run_query` and `run_sql` with `render`. Check:
     `tests/mcp-analysis.test.ts`.
-51. **Resources, prompts, search and demo (R33, R34, R38).** The four
+51. **Resources, prompts and search (R33, R34, R38).** The four
     resources and `get_schema`'s `docs`, the four prompts and
-    `playbooks.get`, `search` and `fetch`, and `/mcp/demo`. Check: their
+    `playbooks.get`, `search` and `fetch`. Check: their
     tests, including the fixture comparison of `search` and `fetch`; MCP
     Inspector reads the docs resource and runs `weekly_report`.
 52. **End to end and docs.** `e2e/mcp.ts`; a README section "Connect an
@@ -240,9 +240,8 @@ Work in this order. Finish each check before the next task.
       signups, a plot of them, and to delete a test flag; check that the
       text names the numbers and the Plot link, that ChatGPT asks before
       `call_destructive`, and that the preview comes before the delete.
-      Add `/mcp/demo` with "No authentication" and run `search` then
-      `fetch` for a demo insight. Try deep research on "our signup trend" and
-      check that it cites an insight URL.
+      Try deep research on "our signup trend" and check that it cites an
+      insight URL.
     - **Grok Bot:** in Connect apps, choose "Add a custom connector",
       type "Remote HTTPS", Server URL `<SITE_URL>/mcp`, "Add plugin", then
       Authenticate; ask for the same three things; check the tools appear
