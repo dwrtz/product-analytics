@@ -1926,9 +1926,9 @@ example: "4 min 12 s, 2 min 40 s active, 3 pages. 2 console errors. POST
     a recording summary when one exists, and suggested status and
     assignee as a list for the person to approve.
   - `experiment_readout(project_id, experiment_id)`.
-- `playbooks.get(name, args)` returns the same message as text, so an
-  agent in a client without prompts (the Responses API has none) can
-  follow a playbook. The instructions mention it in one clause.
+- `playbooks.get(name, args)` returns the same message as text, so an agent
+  in a client that does not offer prompts can follow a playbook. The
+  instructions mention it in one clause.
 
 ## MCP safety (`worker/mcp/confirm.ts`, 0.7)
 
@@ -1960,40 +1960,40 @@ example: "4 min 12 s, 2 min 40 s active, 3 pages. 2 console errors. POST
 ## MCP client compatibility (0.7)
 
 What each release-blocking client supports, and what the server does so
-that one endpoint works for all of them (`spec.md` R38). Bracketed codes
-point to the sources in `research.md` "MCP clients (0.7)". *Unverified*
-means no document or test settles it yet; task 44 records the real answer,
-and the server's choice already works whichever way it turns out.
+that one endpoint works for both (`spec.md` R38). Bracketed codes point to
+the sources in `research.md` "MCP clients (0.7)". *Unverified* means no
+document or test settles it yet; task 44 records the real answer, and the
+server's choice already works whichever way it turns out.
 
-| Area | Grok Bot connector | ChatGPT (developer mode, apps) | Responses API `mcp` tool | Server's choice |
-|---|---|---|---|---|
-| Transport | Remote HTTPS URL [G1]; Spekkr's JSON-only Streamable HTTP works [G4] | SSE or Streamable HTTP [O3] | Streamable HTTP or SSE [O1] | Streamable HTTP, JSON responses only, no `GET` stream |
-| Protocol revision | *Unverified*; Spekkr answers 2024-11-05 to 2026-07-28 and works [G4] | *Unverified*; OpenAI's own examples are stateless JSON servers built on the official SDKs [O5] | *Unverified* | All five revisions; nothing depends on 2026-07-28 |
-| Credentials | OAuth, or custom HTTP headers, or a typed client id and secret [G1] | OAuth, no auth, or mixed; no custom keys [O2, O3] | `authorization` (a token) or `headers`, not both [O1, O6] | OAuth or a `phx_` key |
-| Discovery | *Unverified* which documents it reads; works with Spekkr's [G2, G4] | 401 `resource_metadata`, then RFC 8414 or OpenID metadata [O2] | none (the caller brings a token) | 401 with `resource_metadata` and `scope`; both protected resource paths |
-| Client registration | *Unverified* which; Spekkr offers both and works [G2, G4] | Client ID Metadata Document (`none` or `private_key_jwt`), else registration, else a typed client [O2] | none | both, public clients, method `none` |
-| Redirect URI | *Unverified*; Cursor uses `https://www.cursor.com/agents/mcp/oauth/callback` and `http://localhost:8787/callback` [G3] | `https://chatgpt.com/connector_platform_oauth_redirect` when `iss` is handled, else `…/connector/oauth/{callback_id}` [O2] | none | any `https`, loopback on any port, or app scheme; exact match |
-| PKCE, `resource`, `iss` | S256 and `resource` in Cursor [G3]; *unverified* for Grok Bot | S256 must be advertised; `resource` sent; `iss` required in every response once advertised [O2] | none | S256 only; `resource` optional; `iss` always |
-| Annotations | not shown to the agent (observed) [G5]; Cursor approves by run mode [G3]; *unverified* for Grok Bot | `readOnlyHint` runs without asking; all else asks, can be approved for a conversation [O3] | listed; approval set by `require_approval` [O1] | all four set; risk split across three `call_*` tools; tokens |
-| Elicitation | *Unverified* (Cursor supports it [G3]) | *Unverified* for a stateless server [O5] | *Unverified*; no person is there to answer | forms only on 2026-07-28 when declared; token path always |
-| Images in results | *Unverified* (Cursor supports them [G3]) | not reliable; an image-only result may show as `{}` [O7] | *Unverified* | image added, never alone; text first |
-| `structuredContent`, `outputSchema` | text observed on Spekkr [G5] | supported; `search` and `fetch` need both [O4, O8] | *Unverified* | both, plus text |
-| `search` and `fetch` | not needed | needed for deep research and company knowledge [O3, O8] | optional | provided |
-| Resources, prompts | *Unverified* | *Unverified* | not used (tools only) [O1] | offered; all content also via tools |
-| Tool count, result size | *Unverified* | *Unverified* | `allowed_tools`, `defer_loading` [O1, O6] | 15 tools; R37 caps |
+| Area | Grok Bot connector | ChatGPT (developer mode, apps) | Server's choice |
+|---|---|---|---|
+| Transport | Remote HTTPS URL [G1]; Spekkr's JSON-only Streamable HTTP works [G4] | SSE or Streamable HTTP [O2] | Streamable HTTP, JSON responses only, no `GET` stream |
+| Protocol revision | *Unverified*; Spekkr answers 2024-11-05 to 2026-07-28 and works [G4] | *Unverified*; OpenAI's own examples are stateless JSON servers built on the official SDKs [O4] | All five revisions; nothing depends on 2026-07-28 |
+| Credentials | OAuth, or custom HTTP headers, or a typed client id and secret [G1] | OAuth, no auth, or mixed; no custom keys [O1, O2] | OAuth or a `phx_` key |
+| Discovery | *Unverified* which documents it reads; works with Spekkr's [G2, G4] | 401 `resource_metadata`, then RFC 8414 or OpenID metadata [O1] | 401 with `resource_metadata` and `scope`; both protected resource paths |
+| Client registration | *Unverified* which; Spekkr offers both and works [G2, G4] | Client ID Metadata Document (`none` or `private_key_jwt`), else registration, else a typed client [O1] | both, public clients, method `none` |
+| Redirect URI | *Unverified*; Cursor uses `https://www.cursor.com/agents/mcp/oauth/callback` and `http://localhost:8787/callback` [G3] | `https://chatgpt.com/connector_platform_oauth_redirect` when `iss` is handled, else `…/connector/oauth/{callback_id}` [O1] | any `https`, loopback on any port, or app scheme; exact match |
+| PKCE, `resource`, `iss` | S256 and `resource` in Cursor [G3]; *unverified* for Grok Bot | S256 must be advertised; `resource` sent; `iss` required in every response once advertised [O1] | S256 only; `resource` optional; `iss` always |
+| Annotations | not shown to the agent (observed) [G5]; Cursor approves by run mode [G3]; *unverified* for Grok Bot | `readOnlyHint` runs without asking; all else asks, can be approved for a conversation [O2] | all four set; risk split across three `call_*` tools; tokens |
+| Elicitation | *Unverified* (Cursor supports it [G3]) | *Unverified* for a stateless server [O4] | forms only on 2026-07-28 when declared; token path always |
+| Images in results | *Unverified* (Cursor supports them [G3]) | not reliable; an image-only result may show as `{}` [O5] | image added, never alone; text first |
+| `structuredContent`, `outputSchema` | text observed on Spekkr [G5] | supported; `search` and `fetch` need both [O3, O6] | both, plus text |
+| `search` and `fetch` | not needed | needed for deep research and company knowledge [O2, O6] | provided |
+| Resources, prompts | *Unverified* | *Unverified* | offered; all content also via tools |
+| Tool count, result size | *Unverified* | *Unverified* | 15 tools; R37 caps |
 
 **Where the clients disagree, and the resolution:**
 
-1. *Protocol revision.* 2026-07-28 is the newest revision, but none of the
-   three documents speaking it. The server answers every revision, and
+1. *Protocol revision.* 2026-07-28 is the newest revision, but neither
+   client documents speaking it. The server answers every revision, and
    2026-07-28 only adds optional extras (`research.md` "Choices made for
    0.7", "Protocol revisions and transport").
-2. *Streams.* ChatGPT and the Responses API accept SSE, but nothing says
-   Grok Bot handles an SSE answer to `POST`. The server never streams,
-   so there are no progress notifications.
-3. *Keys.* The Responses API and Grok Bot can send a key; ChatGPT cannot.
-   Both OAuth and `phx_` keys work on `/mcp` (`research.md` "Choices made
-   for 0.7", "Credentials over MCP").
+2. *Streams.* ChatGPT accepts SSE, but nothing says Grok Bot handles an
+   SSE answer to `POST`. The server never streams, so there are no
+   progress notifications.
+3. *Keys.* A Grok Bot connector can send a key in a header; ChatGPT
+   cannot. Both OAuth and `phx_` keys work on `/mcp` (`research.md`
+   "Choices made for 0.7", "Credentials over MCP").
 4. *Client authentication.* ChatGPT's metadata document prefers
    `private_key_jwt`; Cursor registers as a public client. The server
    supports only `none`, which both list, and accepts a document whose
@@ -2003,9 +2003,9 @@ and the server's choice already works whichever way it turns out.
    server sends the tool error, with words for clients that do neither
    (`research.md` "Choices made for 0.7", "Asking for more access").
 6. *Approval.* ChatGPT decides from `readOnlyHint` and can remember an
-   approval; Grok Bot's agent does not see annotations; the Responses API
-   follows `require_approval`. The server's own token makes every
-   destructive call preview first, whatever the client does.
+   approval; Grok Bot's agent does not see annotations. The server's own
+   token makes every destructive call preview first, whatever the client
+   does.
 7. *Images.* Grok Bot (through Cursor) may show them; ChatGPT may drop
    them. The text item always carries the numbers and the link.
 8. *Metadata path.* ChatGPT may read the root protected resource document;
@@ -2058,20 +2058,11 @@ random and hashed, and nothing is signed. One optional variable,
   transport and its OAuth provider. Playwright approves the consent screen
   and opens the plot and dashboard links. It reuses the session the main
   e2e recorded, so the recording summary has real console output.
-- `tests/mcp-compat.test.ts` replays the fixtures recorded from Grok
-  Bot, ChatGPT and the Responses API (task 44): each recorded request is
-  sent to `SELF.fetch` with tokens swapped for test ones, and the test
-  checks the status, headers and the fields the client read. A fixture
-  is plain JSON, so when a client changes, re-recording it shows the
-  change as a diff.
-- `scripts/compat-responses.mjs` (`npm run compat:responses`, needs
-  `OPENAI_API_KEY`, `COMPAT_URL` and `COMPAT_KEY`, a `phx_` key on a test
-  instance) calls the Responses API with the README's `mcp` tool entry
-  and checks that `mcp_list_tools` lists the 15 tools, a `run_query`
-  call returns the Insight screen's number, `plot` returns text with the
-  Plot link, a `call_write` with approval required comes back as an
-  `mcp_approval_request`, and `call_destructive` returns
-  `confirmation_required` before it acts.
+- `tests/mcp-compat.test.ts` replays the fixtures recorded from Grok Bot
+  and ChatGPT (task 44): each recorded request is sent to `SELF.fetch` with
+  tokens swapped for test ones, and the test checks the status, headers and
+  the fields the client read. A fixture is plain JSON, so when a client
+  changes, re-recording it shows the change as a diff.
 - Before release, check by hand against a deployed instance with these
   real clients (task 53 lists the steps):
   - Grok Bot (connector with OAuth, and with a `phx_` header);

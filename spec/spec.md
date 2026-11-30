@@ -23,13 +23,12 @@ splitting, assignment, grouping and suppression rules and retroactive
 symbolication for errors, Python, Go and Rust stack traces, Trends over
 the cold tier, request and dropped-past-cap counters, and an optional
 read-only public demo mode. Since 0.7 it is also an MCP server: an AI agent
-the owner connects (a Grok Bot connector, ChatGPT, the OpenAI Responses
-API, Claude, Cursor or any other MCP client) can do everything a
-signed-in person can do in the web app, under the same rules, and a few
-things the web app cannot: draw a chart and get the image back, explain
-why a number moved, read a session recording as text and check an
-installation. The owner connects an agent once, picks what it may do, and
-can see and revoke it later in Account.
+the owner connects (a Grok Bot connector, ChatGPT, Claude, Cursor or any
+other MCP client) can do everything a signed-in person can do in the web
+app, under the same rules, and a few things the web app cannot: draw a
+chart and get the image back, explain why a number moved, read a session
+recording as text and check an installation. The owner connects an agent
+once, picks what it may do, and can see and revoke it later in Account.
 
 Every deploy is one *instance* on one domain. An instance holds one or more
 *projects*; each project has a public *project API key* (`phc_…`) that SDKs
@@ -137,6 +136,7 @@ unknown; it is context, not extra requirements.
   than Latin in PNG plots; scheduled reports; an interactive chart view
   (MCP Apps). Creating, listing or revoking personal API keys or OAuth
   grants is only done by a person in the web app.
+- The OpenAI Responses API as an MCP client: not tested, not designed for.
 
 ## Requirements
 
@@ -898,7 +898,7 @@ the banner as a signed-out browser when the instance runs with
 - `GET` and `DELETE` on `/mcp` answer 405, which tells a client there is
   no stream and no session to end. Ingest-only hostnames (R2) answer 421
   `wrong_host` on `/mcp`. A request whose `Origin` header is present and
-  not `SITE_URL` gets 403; requests from servers (OpenAI, Grok Bot) send
+  not `SITE_URL` gets 403; requests from servers (ChatGPT, Grok Bot) send
   none. Bodies over 32 MB get 413.
 - It implements `tools/list`, `tools/call`, `resources/list`,
   `resources/templates/list`, `resources/read`, `prompts/list`,
@@ -1279,7 +1279,7 @@ screen), then checks each of these:
 
 ### R38. Client compatibility
 
-- Three clients must work, each checked for real against a deployed
+- Two clients must work, each checked for real against a deployed
   instance before a release (`tasks.md` task 53):
   - **Grok Bot connector**: a custom connector of type "Remote HTTPS" at
     `<SITE_URL>/mcp`, signed in with OAuth ("Authenticate"), and a second
@@ -1288,10 +1288,6 @@ screen), then checks each of these:
     the same URL, with "OAuth" (ChatGPT uses its Client ID Metadata
     Document when the server offers one, so that is the path to test);
     and `/mcp/demo` with "No authentication" where the demo is on.
-  - **OpenAI Responses API**: a `tools` entry `{type: "mcp",
-    server_label, server_url: "<SITE_URL>/mcp", authorization: "phx_…"}`,
-    then the same with an OAuth access token, with `allowed_tools` and
-    `require_approval` set as the README recommends.
 
   Claude Code, Cursor and MCP Inspector are checked by hand too
   (`design.md` "Tests (0.7)").
@@ -1317,43 +1313,22 @@ screen), then checks each of these:
 - `search` and `fetch` (R33) make the instance usable from ChatGPT deep
   research and company knowledge. Their results cite the web app's URL
   for the item, which needs sign-in to open.
-- The README's "Connect an agent" gives, for each of the three clients,
-  the exact steps or request: the URL, the auth choice, and for the
-  Responses API this recommendation:
-
-  ```json
-  {"type": "mcp", "server_label": "analytics",
-   "server_url": "https://<host>/mcp", "authorization": "phx_…",
-   "allowed_tools": ["list_projects", "get_schema", "run_query", "run_sql",
-     "plot", "explain_change", "summarize_recording", "search_operations",
-     "describe_operation", "call_read", "search", "fetch"],
-   "require_approval": {"never": {"tool_names": ["list_projects",
-     "get_schema", "run_query", "run_sql", "plot", "explain_change",
-     "summarize_recording", "search_operations", "describe_operation",
-     "call_read", "search", "fetch"]}}}
-  ```
-
-  which allows reads without approval and leaves out changes; a caller
-  that wants changes adds `save_plot`, `call_write` and
-  `call_destructive`, which then need approval by default. Only one of
-  `authorization` and `headers.Authorization` may be set; the
-  Responses API rejects both.
+- The README's "Connect an agent" gives the exact steps for both clients
+  (the URL and the auth choice), and for Claude, Claude Code, Cursor and
+  a personal key in a header.
 - A support aid, off by default: with `MCP_TRACE=1`, `/mcp` and
   `/oauth/*` log each request's method, path, user agent, protocol
   version, declared capabilities, `clientInfo`, redirect URI, requested
-  scope and `resource`, never a token, code, verifier or secret. `tasks.md`
-  task 44
-  uses it to record each client's real traffic.
+  scope and `resource`, never a token, code, verifier or secret.
+  `tasks.md` task 44 uses it to record each client's real traffic.
 
-Check: `tests/mcp-compat.test.ts` replays the recorded traffic of all three
-clients (`tests/fixtures/clients/grok-bot.json`, `chatgpt.json`,
-`responses-api.json`, captured in `tasks.md` task 44) against the Worker
-and expects the same answers the real clients accepted, and runs each "When
-it does not" row of the table above with a client that declares nothing;
-`npm run compat:responses` (needs `OPENAI_API_KEY`, a deployed instance and
-a `phx_` key) runs the Responses API check; the ChatGPT and Grok Bot checks
-are manual, from the list in `tasks.md` task 53, with results in
-`compat07.md`.
+Check: `tests/mcp-compat.test.ts` replays the recorded traffic of both
+clients (`tests/fixtures/clients/grok-bot.json` and `chatgpt.json`,
+captured in `tasks.md` task 44) against the Worker and expects the same
+answers the real clients accepted, and runs each "When it does not" row of
+the table above with a client that declares nothing; the Grok Bot and
+ChatGPT checks themselves are manual, from the list in `tasks.md` task 53,
+with results in `compat07.md`.
 
 ## Definition of done
 
@@ -1370,5 +1345,5 @@ counts events and requests dropped past a cap, and (with `PUBLIC_DEMO=1`)
 shows a demo project read-only to a signed-out visitor; since 0.7 Claude
 Code connects to it with OAuth, draws a trend as a PNG, saves a SQL chart
 to a dashboard that a signed-in browser shows, and deletes a flag only
-after confirmation, and a Grok Bot connector, ChatGPT and the OpenAI
-Responses API each connect, query and delete a flag the same way (R38).
+after confirmation, and a Grok Bot connector and ChatGPT each connect,
+query and delete a flag the same way (R38).
