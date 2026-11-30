@@ -2,7 +2,7 @@
   "spekkr": 1,
   "id": "dwrtz/product-analytics",
   "name": "Product Analytics",
-  "summary": "Self-hosted posthog-js analytics on Cloudflare: insights, flags, replay, surveys, SQL, error tracking, LLM analytics, usage caps.",
+  "summary": "Self-hosted posthog-js analytics on Cloudflare: insights, flags, replay, surveys, SQL, errors, LLM analytics, usage caps, MCP for agents.",
   "kind": "web app",
   "keywords": [
     "product analytics",
@@ -14,11 +14,11 @@
     "experiments",
     "surveys",
     "feature flags",
-    "iceberg cold tier",
+    "mcp server",
     "self-hosted",
     "cloudflare workers"
   ],
-  "version": "0.6.0",
+  "version": "0.7.0",
   "author": {
     "id": "dwrtz",
     "name": "David Wurtz"
@@ -41,8 +41,11 @@
       "posthog-js",
       "rrweb-player",
       "esbuild",
+      "@resvg/resvg-wasm",
       "Vitest",
       "Playwright",
+      "Model Context Protocol (MCP)",
+      "OAuth 2.1",
       "posthog-node",
       "Cloudflare Email Sending (optional)",
       "PyIceberg (optional cold-tier pruning)"
@@ -67,11 +70,11 @@
   "files": [
     {
       "path": "spec.md",
-      "about": "Requirements R1-R32 (0.2: event shards, replay, experiments, surveys; 0.3: actions, cohorts, heatmaps, SQL, local evaluation, continuity, survey targeting, replay settings, no row limits; 0.4: optional Basin / Iceberg cold tier queried from SQL; 0.5: error tracking with source maps, usage caps, sampling, usage page, cost estimate and alerts; 0.6: LLM analytics (R31), public demo (R32), releases, merge/split, assignment, grouping and suppression rules, retroactive symbolication, server stacks, cold Trends, request and dropped-past-cap counters) with acceptance checks, scope and definition of done."
+      "about": "Requirements R1-R38 (0.2: event shards, replay, experiments, surveys; 0.3: actions, cohorts, heatmaps, SQL, local evaluation, continuity, survey targeting, replay settings, no row limits; 0.4: optional Basin / Iceberg cold tier queried from SQL; 0.5: error tracking with source maps, usage caps, sampling, usage page, cost estimate and alerts; 0.6: LLM analytics (R31), public demo (R32), releases, merge/split, assignment, grouping and suppression rules, retroactive symbolication, server stacks, cold Trends, request and dropped-past-cap counters; 0.7: MCP server for AI agents with UI parity (R33), OAuth (R34), on-the-fly plots (R35), agent analysis (R36), safety (R37) and Grok Bot / ChatGPT / OpenAI Responses API compatibility (R38)) with acceptance checks, scope and definition of done."
     },
     {
       "path": "protocol.md",
-      "about": "The normative SDK wire format: capture routes, body decoding, tokens, timestamps, v1 capture, persons and merges, feature flags, remote config, replay snapshots and settings, surveys and targeting, exposure, heatmaps, local evaluation, experience continuity, exceptions, quota limiting, error codes, LLM analytics capture (AI endpoints), 0.6 exception releases, server SDK stacks and suppression rules."
+      "about": "The normative SDK wire format: capture routes, body decoding, tokens, timestamps, v1 capture, persons and merges, feature flags, remote config, replay snapshots and settings, surveys and targeting, exposure, heatmaps, local evaluation, experience continuity, exceptions, quota limiting, error codes, LLM analytics capture (AI endpoints), 0.6 exception releases, server SDK stacks and suppression rules; 0.7: the MCP and OAuth wire format for AI agents (section 23)."
     },
     {
       "path": "test-vectors.json",
@@ -79,15 +82,15 @@
     },
     {
       "path": "design.md",
-      "about": "Stack, storage and event-shard decisions, Cloudflare config, deploy and upgrade, data model, ingestion, query semantics, actions, cohorts, SQL, heatmaps, streaming funnels, replay, experiment statistics, surveys, owner API, screens, tests, limits and the Basin cold tier (stream, Iceberg sink, Basin SQL compiler, retention), usage limits, cost estimate, alerts, error tracking and symbolication; 0.6: HTML fallback, public demo, edge usage counters, error tracking 0.6 schema and algorithms, LLM analytics, cold Trends and cold-prune.py."
+      "about": "Stack, storage and event-shard decisions, Cloudflare config, deploy and upgrade, data model, ingestion, query semantics, actions, cohorts, SQL, heatmaps, streaming funnels, replay, experiment statistics, surveys, owner API, screens, tests, limits and the Basin cold tier (stream, Iceberg sink, Basin SQL compiler, retention), usage limits, cost estimate, alerts, error tracking and symbolication; 0.6: HTML fallback, public demo, edge usage counters, error tracking 0.6 schema and algorithms, LLM analytics, cold Trends and cold-prune.py; 0.7: MCP endpoint, operation catalog, tools, search and fetch, OAuth server, plots, explain change, recording summaries, resources and prompts, safety, client compatibility, and a complete owner API table."
     },
     {
       "path": "tasks.md",
-      "about": "Build order, each step with a check."
+      "about": "Build order, each step with a check (0.7: tasks 43-54, starting with a real-client probe)."
     },
     {
       "path": "research.md",
-      "about": "How the protocol was established with REA (0.1-0.3 captures, 0.4 Basin findings, 0.5 exception and quota captures, and conformance runs; 0.6 choices), evidence and obligation ledgers, unknowns, licensing and choices."
+      "about": "How the protocol was established with REA (0.1-0.3 captures, 0.4 Basin findings, 0.5 exception and quota captures, and conformance runs; 0.6 choices), evidence and obligation ledgers, unknowns, licensing and choices; 0.7: sources and unverified points for the MCP clients and the settled MCP design choices."
     }
   ],
   "needs": {
@@ -109,6 +112,11 @@
   },
   "lineage": {},
   "changelog": [
+    {
+      "version": "0.7.0",
+      "date": "2026-11-30",
+      "note": "Spec only; the reference build implements up to 0.6.0. MCP server for AI agents (R33-R38): POST /mcp over Streamable HTTP with JSON responses, every MCP revision from 2024-11-05 to 2026-07-28, 15 tools reaching 111 operations that cover everything the web app does, plus on-the-fly plots (PNG/SVG, saved as SQL chart or snapshot insights), explain_change, recording summaries, installation checks and OpenAI-style search and fetch. Personal API keys or OAuth 2.1 (Client ID Metadata Documents or registration, PKCE S256, iss, three scopes, Authorize screen, Connected apps). Every destructive or live-traffic call previews first and needs a single-use confirm token; rate limits, output caps, untrusted-data marking and an audit log. Built to work with Grok Bot connectors, ChatGPT and the OpenAI Responses API, verified by a real-client probe (task 44) and release checks (task 53). design.md's owner API table is complete again. Upgrade (when built): apply D1 migration 0006_v07.sql and add the MCP_CALLS and MCP_HEAVY rate-limit bindings."
+    },
     {
       "version": "0.6.0",
       "date": "2026-11-20",

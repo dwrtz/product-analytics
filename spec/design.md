@@ -13,6 +13,11 @@ names here (bindings, tables, routes) are the ones the tests and scripts use.
 - **Libraries (runtime):** `lz-string` (LZ64 bodies). Everything else is
   Web platform: `DecompressionStream` (gzip, deflate), `crypto.subtle`
   (SHA-1 flag hashing, SHA-256, PBKDF2), `Intl.DateTimeFormat` (time zones).
+  0.7 adds `@resvg/resvg-wasm` (MPL-2.0; SVG to PNG for plots) and one
+  bundled OFL font. The MCP server and the OAuth server are hand-written
+  (`research.md` "Choices made for 0.7", "Libraries"); the official
+  `@modelcontextprotocol/sdk` (MIT) is a dev dependency, used as the
+  client in tests.
 - **SDK files:** the `posthog-js` package (Apache-2.0 and MIT) as a dev dependency; the
   build copies its `dist/*.js` and `LICENSE` to `public/static/`.
 - **Web app:** vanilla TypeScript, no framework, SVG charts, bundled by
@@ -497,7 +502,14 @@ spliced into SQL.
 All routes are under `/api`, JSON in and out, errors as `{"error":
 "<code>", "detail": "<text>"}` (the SDK routes use `protocol.md`'s shape). Auth is the session cookie or `Authorization: Bearer phx_...`
 (a personal API key). A cookie-authenticated request other than GET or HEAD
-must send `Origin` equal to `SITE_URL` (403 `bad_origin`).
+must send `Origin` equal to `SITE_URL` (403 `bad_origin`). OAuth access
+tokens (`pho_`, 0.7) are refused here with 401; they work only on `/mcp`.
+
+Since 0.7 every route below except the credential and sign-in routes is
+also an MCP operation, and this table is written from the operation
+catalog by `scripts/gen-catalog-doc.mjs` ("MCP operation catalog"), so the
+two cannot drift. Paths in the second part are under
+`/api/projects/:id`.
 
 | Route | Methods | Notes |
 |---|---|---|
@@ -505,49 +517,78 @@ must send `Origin` equal to `SITE_URL` (403 `bad_origin`).
 | `/api/signup` | POST | `{email, name, password (≥10 chars)}` → 201 + cookie; 403 `email_not_allowed` or `signup_closed`; 409 `taken` |
 | `/api/login`, `/api/logout` | POST | 401 `bad_credentials` |
 | `/api/me` | GET | `{id, email, name}` |
+| `/api/users` | GET | users of the instance `{id, email, name}` (assignee pickers, 0.6) |
 | `/api/personal_api_keys` | GET, POST | POST `{label}` → `{key}` once |
 | `/api/personal_api_keys/:id` | DELETE | |
-| `/api/projects` | GET, POST | POST `{name, timezone}` (IANA, checked) |
-| `/api/projects/:id` | GET, PATCH, DELETE | PATCH `{name, timezone, retention_days, anonymize_ips, autocapture_opt_out, session_recording, heatmaps, replay_config}`; DELETE removes the store, its shards and recordings |
-| `/api/projects/:id/reset_token` | POST | new `phc_` token; the old one stops working |
-| `/api/projects/:id/query` | POST | `{query}`; 400 `invalid_query` |
-| `/api/projects/:id/events` | GET | `event`, `cursor`, `limit`, `person_id`, `distinct_id`, `properties` (JSON) |
-| `/api/projects/:id/definitions` | GET | event names, property names and types, group types |
-| `/api/projects/:id/property_values` | GET | `type=event|person`, `key`: up to 50 distinct values (persons, or the latest 5000 events) |
-| `/api/projects/:id/stats` | GET | events, persons, events in 24 h, last event time, database bytes (head + shards), shard count |
-| `/api/projects/:id/persons` | GET | `search` (email, name or distinct id), `cursor`; `{results, next, total}` |
-| `/api/projects/:id/persons/:uuid` | GET, DELETE | DELETE `?delete_events=1` also deletes the person's events and recordings |
-| `/api/projects/:id/insights` | GET, POST | `{name, description, query}` → with `short_id` |
-| `/api/projects/:id/insights/:short_id` | GET, PATCH, DELETE | |
-| `/api/projects/:id/dashboards` | GET, POST | `{name, description, date_from, pinned}` |
-| `/api/projects/:id/dashboards/:id` | GET, PATCH, DELETE | GET includes tiles with their insights |
-| `/api/projects/:id/dashboards/:id/tiles` | POST | `{insight_id}` |
-| `/api/projects/:id/dashboards/:id/tiles/:insight_id` | DELETE | |
-| `/api/projects/:id/feature_flags` | GET, POST | `{key, name, active, filters}`; key `[A-Za-z0-9_-]{1,200}`, unique; variants must sum to 100 |
-| `/api/projects/:id/feature_flags/:id` | GET, PATCH, DELETE | each change bumps `version` |
-| `/api/projects/:id/session_recordings` | GET | `person_id`, `distinct_id`, `before` (ms, cursor), `limit` (≤200); `{results, next}`; each `{id, distinct_id, start_time, end_time, recording_duration (s), click_count, keypress_count, console_error_count, start_url, size, chunks, person}` |
-| `/api/projects/:id/session_recordings/:session` | GET, DELETE | DELETE removes the metadata and the R2 chunks |
-| `/api/projects/:id/session_recordings/:session/snapshots` | GET | `{snapshots: [rrweb events]}`, decompressed, time order; with `?paged=1` or `?cursor=<next>`: about 16 MB per page, `{snapshots, next}` (no total cap) |
-| `/api/projects/:id/sql` | POST | `{query}` → `{columns, types, results, hasMore, limit, offset}`; 400 `invalid_query` ("SQL") |
-| `/api/projects/:id/heatmaps` | GET | `type`, `date_from`, `date_to`, `url_exact` or `url_pattern`, `viewport_width_min/max`, `aggregation` → `{results: [{pointer_relative_x, pointer_target_fixed, client_y, count}]}` |
-| `/api/projects/:id/heatmaps/urls` | GET | pages with heatmap data, most first |
-| `/api/projects/:id/scroll_depth` | GET | `pathname` or `url_exact`, dates → `{pageviews, results: [{percentage, count, share}]}` |
-| `/api/projects/:id/actions` | GET, POST | `{name, description, steps}` ("Actions") |
-| `/api/projects/:id/actions/:id` | GET, PATCH, DELETE | |
-| `/api/projects/:id/cohorts` | GET, POST | `{name, description, is_static, filters}`; static: `csv`, `distinct_ids`, `emails` or `person_ids` (JSON) or a `text/csv` body |
-| `/api/projects/:id/cohorts/:id` | GET, PATCH, DELETE | GET has `count`, `last_calculated_at` |
-| `/api/projects/:id/cohorts/:id/calculate` | POST | recalculates now |
-| `/api/projects/:id/cohorts/:id/persons` | GET, POST | members (`cursor`); POST adds to a static cohort (same inputs) |
-| `/api/projects/:id/cohorts/:id/persons/:uuid` | DELETE | removes from a static cohort |
-| `/api/projects/:id/feature_flags/local_evaluation` | GET | flag definitions for API users (`protocol.md` 15) |
-| `/api/projects/:id/experiments` | GET, POST | POST `{name, description, feature_flag_key, variants?, metrics, filters?}`; creates the flag (off) when missing |
-| `/api/projects/:id/experiments/:id` | GET, PATCH, DELETE | PATCH fields, or `{action: "launch"|"stop"}`; DELETE keeps the flag |
-| `/api/projects/:id/experiments/:id/results` | GET | Experiments |
-| `/api/projects/:id/surveys` | GET, POST | Surveys |
-| `/api/projects/:id/surveys/:id` | GET, PATCH, DELETE | PATCH fields, or `{action: "launch"|"stop"|"resume"}` |
-| `/api/projects/:id/surveys/:id/results` | GET | Surveys; `?iteration=n` |
+| `/api/oauth/request` | GET | 0.7, cookie only: checks an authorization request's client, redirect, PKCE and resource, and describes it for the Authorize screen |
+| `/api/oauth/decide` | POST | 0.7, cookie only: `{request, allow, scope, project_id}` → `{redirect}` with `code` or `error`, plus `state` and `iss` |
+| `/api/oauth/grants` | GET | 0.7, cookie only: Connected apps `{id, client, scope, project_id, created_at, last_used_at}` |
+| `/api/oauth/grants/:id` | DELETE | 0.7, cookie only: revokes the grant and its tokens |
+| `/api/oauth/grants/:id/audit` | GET | 0.7, cookie only: the grant's last 50 changes (`design.md` "MCP safety") |
+| `/api/projects` | GET, POST | POST `{name, timezone}` (IANA, checked); 0.5 defaults for `limits`, replay sampling and `error_tracking` |
+| `/:id` | GET, PATCH, DELETE | PATCH `{name, timezone, retention_days, anonymize_ips, autocapture_opt_out, session_recording, heatmaps, replay_config, limits, error_tracking, public_demo}`; responses add `cap_state`; DELETE removes the store, its shards, recordings, source maps and (0.7) plots |
+| `/reset_token` | POST | new `phc_` token; the old one stops working |
+| `/query` | POST | `{query}`, or `{source: "cold", query: TrendsQuery}` (0.6); 400 `invalid_query` |
+| `/sql` | POST | `{query, source?: "cold"}` → `{columns, types, results, hasMore, limit, offset}`; 400 `invalid_query` ("SQL") |
+| `/events` | GET | `event`, `cursor`, `limit`, `person_id`, `distinct_id`, `properties` (JSON) |
+| `/definitions` | GET | event names, property names and types, group types |
+| `/property_values` | GET | `type=event|person`, `key`: up to 50 distinct values (persons, or the latest 5000 events) |
+| `/stats` | GET | events, persons, events in 24 h, last event time, database bytes (head + shards), shard count |
+| `/persons` | GET | `search` (email, name or distinct id), `cursor`; `{results, next, total}` |
+| `/persons/:uuid` | GET, DELETE | DELETE `?delete_events=1` also deletes the person's events and recordings |
+| `/insights` | GET, POST | `{name, description, query}` → with `short_id`; 0.7 adds the `SQLChart` and `StaticChart` kinds ("Plots") |
+| `/insights/:short_id` | GET, PATCH, DELETE | |
+| `/dashboards` | GET, POST | `{name, description, date_from, pinned}` |
+| `/dashboards/:id` | GET, PATCH, DELETE | GET includes tiles with their insights |
+| `/dashboards/:id/tiles` | POST | `{insight_id}` |
+| `/dashboards/:id/tiles/:insight_id` | DELETE | |
+| `/feature_flags` | GET, POST | `{key, name, active, filters}`; key `[A-Za-z0-9_-]{1,200}`, unique; variants must sum to 100; GET `include_internal=1` also lists internal flags |
+| `/feature_flags/:id` | GET, PATCH, DELETE | each change bumps `version` |
+| `/feature_flags/local_evaluation` | GET | flag definitions for API users (`protocol.md` 15) |
+| `/experiments` | GET, POST | POST `{name, description, feature_flag_key, variants?, metrics, filters?}`; creates the flag (off) when missing |
+| `/experiments/:id` | GET, PATCH, DELETE | PATCH fields, or `{action: "launch"|"stop"}`; DELETE keeps the flag |
+| `/experiments/:id/results` | GET | Experiments |
+| `/surveys` | GET, POST | Surveys |
+| `/surveys/:id` | GET, PATCH, DELETE | PATCH fields, or `{action: "launch"|"stop"|"resume"}` |
+| `/surveys/:id/results` | GET | Surveys; `?iteration=n` |
+| `/actions` | GET, POST | `{name, description, steps}` ("Actions") |
+| `/actions/:id` | GET, PATCH, DELETE | |
+| `/cohorts` | GET, POST | `{name, description, is_static, filters}`; static: `csv`, `distinct_ids`, `emails` or `person_ids` (JSON) or a `text/csv` body |
+| `/cohorts/:id` | GET, PATCH, DELETE | GET has `count`, `last_calculated_at` |
+| `/cohorts/:id/calculate` | POST | recalculates now |
+| `/cohorts/:id/persons` | GET, POST | members (`cursor`); POST adds to a static cohort (same inputs) |
+| `/cohorts/:id/persons/:uuid` | DELETE | removes from a static cohort |
+| `/session_recordings` | GET | `person_id`, `distinct_id`, `before` (ms, cursor), `limit` (≤200); `{results, next}`; each `{id, distinct_id, start_time, end_time, recording_duration (s), click_count, keypress_count, console_error_count, start_url, size, chunks, person}` |
+| `/session_recordings/:session` | GET, DELETE | DELETE removes the metadata and the R2 chunks |
+| `/session_recordings/:session/snapshots` | GET | `{snapshots: [rrweb events]}`, decompressed, time order; with `?paged=1` or `?cursor=<next>`: about 16 MB per page, `{snapshots, next}` (no total cap) |
+| `/heatmaps` | GET | `type`, `date_from`, `date_to`, `url_exact` or `url_pattern`, `viewport_width_min/max`, `aggregation` → `{results: [{pointer_relative_x, pointer_target_fixed, client_y, count}]}` |
+| `/heatmaps/urls` | GET | pages with heatmap data, most first |
+| `/scroll_depth` | GET | `pathname` or `url_exact`, dates → `{pageviews, results: [{percentage, count, share}]}` |
+| `/usage` | GET | `days` (default 30): meters, events per day by type, replay, requests, dropped past cap, cost estimate ("Usage limits", 0.5) |
+| `/alerts` | GET | `limit` (default 50) → `{results, unread}`, newest first |
+| `/alerts/read` | POST | marks all read |
+| `/alerts/test` | POST | sends a test alert (email when configured) |
+| `/error_issues` | GET | `status`, `search`, `order`, `limit` (default 100), `release`, `assignee` (`me`, `none`, a user id or email) |
+| `/error_issues/releases` | GET | releases with their occurrences, issues, first and last seen (0.6) |
+| `/error_issues/:id` | GET, PATCH | PATCH `{status, assignee}`; `assignee` is a user's email or id, or null ("Error tracking 0.6") |
+| `/error_issues/:id/merge` | POST | `{ids}` (up to 50) merged into this issue |
+| `/error_issues/:id/split` | POST | `{fingerprint}` → 201 with the new issue |
+| `/error_grouping_rules` | GET, POST | grouping rules ("Error tracking 0.6") |
+| `/error_grouping_rules/:id` | PATCH, DELETE | |
+| `/error_suppression_rules` | GET, POST | suppression rules (`protocol.md` 22) |
+| `/error_suppression_rules/:id` | PATCH, DELETE | |
+| `/symbol_sets` | GET, POST, PUT | POST or PUT `?url=<minified file URL>&release=` with the map JSON as the body (≤25 MB) → 201 `{id, url, release, size, replaced, resymbolicated}` |
+| `/symbol_sets/:id` | DELETE | |
+| `/llm/overview` | GET | `date_from`, `date_to`, `interval`, `model`, `provider` ("LLM analytics") |
+| `/llm/traces` | GET | the same filters plus `status` and `search` |
+| `/llm/traces/:trace_id` | GET | `ts`; the span tree |
+| `/plots` | GET | 0.7: the latest 50 plots ("Plots") |
+| `/plots/:plot_id` | GET | 0.7: source, chart settings, data (500 rows), links |
+| `/plots/:plot_id/chart.png`, `/chart.svg`, `/data.csv` | GET | 0.7: the image or the full data |
+| `/plots/:plot_id/save` | POST | 0.7: `{name, dashboard_id?, new_dashboard?}` → the insight (and dashboard) |
 
-Other Worker routes: the SDK routes of `protocol.md`, `/_health`
+Other Worker routes: the SDK routes of `protocol.md`, the MCP and OAuth
+routes of `protocol.md` 23 (0.7), `/_health`
 (`{"ok":true}`), `/app.js`, `/app.css`, `/player.js`, `/player.css`, and every other GET path returns
 the app shell (history routing). All app responses carry
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
@@ -1391,3 +1432,694 @@ retroactive symbolication, merge/split/assign, LLM ingestion through
 posthog-node, batch and multipart with the overview and trace screens,
 usage counters and dropped-past-cap, cold Trends degrading, and the public
 demo as a signed-out browser when `PUBLIC_DEMO=1`).
+
+## MCP endpoint (`worker/mcp/server.ts`, 0.7)
+
+Layout:
+
+```
+src/worker/mcp/   server.ts     JSON-RPC, protocol versions, routing of methods
+                  catalog.ts    operations: name, title, description, class, route, input schema, examples
+                  tools.ts      the 15 tools; call_* resolve an operation and run it
+                  search.ts     search and fetch (OpenAI's shapes) over saved items
+                  confirm.ts    confirmation tokens and elicitation forms
+                  trace.ts      MCP_TRACE logging (R38), tokens stripped
+                  analysis.ts   explain_change, verify_installation
+                  prompts.ts    prompts and the docs resources' text
+src/worker/oauth.ts             authorization server (R34)
+src/worker/plots.ts             plot storage, routes, save_plot
+src/shared/chart.ts             renderChart(model, options) → SVG string (pure, unit-tested)
+src/shared/replay-panels.ts     console and network rows from rrweb events (used by app.ts and MCP)
+src/worker/png.ts               SVG → PNG with resvg-wasm and the bundled font
+```
+
+- `index.ts` routes `POST /mcp` and `POST /mcp/demo` before `/api/`.
+  `server.ts` reads one JSON-RPC message per POST. A batch (allowed only
+  in 2025-03-26) gets `-32600`; no known client sends one. Notifications
+  and responses get 202 with no body. Requests always get
+  `application/json`, whatever the `Accept` header lists, even with a
+  `progressToken`: heavy calls are bounded by the same time limits as
+  `/query` and `/sql`, and a stream would be one more thing for each
+  client to get right. Nothing is kept between requests, so any isolate
+  can answer.
+- Version, as R33 lists: `server.ts` picks the revision from
+  `_meta["io.modelcontextprotocol/protocolVersion"]` (2026-07-28), else
+  from the `MCP-Protocol-Version` header, else 2025-03-26. `initialize`
+  answers with the client's version if supported, else 2025-11-25,
+  `capabilities: {tools: {listChanged: false}, resources: {listChanged:
+  false}, prompts: {listChanged: false}}`, `serverInfo` and
+  `instructions`. 2026-07-28 results also carry `resultType` and
+  `_meta["io.modelcontextprotocol/serverInfo"]`; older results never
+  carry fields their revision lacks, because strict clients reject
+  them. The tool list is the same for every revision. `outputSchema` and
+  `structuredContent` began in 2025-06-18; older clients ignore them and
+  read the text item, which is why every result has one.
+- What a client supports is read from what it declares: the
+  `capabilities` in `initialize` are not stored (there is no session), so
+  only the 2026-07-28 per-request `_meta` can turn on form confirmation.
+  Everything else (images, resources, prompts) is sent or offered to
+  everyone and is safe to ignore.
+- Operations run in-process. `api.ts` exports `runApi(env, auth, method,
+  path, query, body)`, which builds a `Request` and calls `ownerApi` (signed
+  in) or `demoApi` (demo) exactly as `handleApi` does, minus the cookie
+  Origin check, which does not apply to bearer tokens. The JSON response
+  becomes `structuredContent`. Non-2xx becomes `isError` with the same
+  `{error, detail}`. So every rule, limit and redaction of the owner API
+  holds over MCP with no second copy.
+- `catalog.ts` is the one list of operations. `design.md`'s catalog table
+  is written from it by `scripts/gen-catalog-doc.mjs`, so the two cannot
+  drift. The parity test:
+  - extracts the route patterns from `api.ts` (a `ROUTES` table that
+    `ownerApi` already dispatches on, added in task 43);
+  - extracts every `api(` and `apiP(` path in `app.ts` with a regular
+    expression;
+  - checks that each matches a catalog route or an exclusion.
+
+## MCP operation catalog (`worker/mcp/catalog.ts`, 0.7)
+
+The MCP server exposes the owner API as *operations* (`spec.md` R33). This
+section lists them and the gaps they fill.
+
+### UI actions that had no API before 0.7
+
+Every button and form in the 0.6 web app calls an `/api` route, so for
+writes there was no gap. The gaps are things the browser
+computes or draws itself:
+
+1. **Charts.** Insight charts (line, bars, number, funnel bars, retention
+   grid), the Usage page's stacked bars and the experiment interval bars
+   are SVG drawn in `app.ts`. The API returns numbers only. Filled by
+   `plot`.
+2. **Recording Console and Network panels.** The browser downloads the
+   rrweb snapshots (pages of about 16 MB) and pulls out the
+   `rrweb/console@1` and `rrweb/network@1` plugin events. No route returns
+   a session's console logs or requests. Filled by `recordings.console`,
+   `recordings.network` and `summarize_recording`.
+3. **Recording playback.** Watching the replay is visual and has no server
+   equivalent. `summarize_recording` gives the agent a text timeline
+   instead. Frame images need a server-side browser, which stays out of
+   scope.
+4. **Heatmap overlay.** The click map is drawn over the live page in a
+   frame or a recording's first full snapshot, in the browser. The API has
+   the points. An image of points without the page behind them is listed
+   under "Not built in 0.7".
+5. **Install snippet.** The Settings snippet and its Copy button are built
+   in the browser from `api_token` and the page origin. Filled by
+   `projects.snippet`.
+6. **Dashboard results.** `GET /dashboards/:id` returns tile definitions.
+   The browser then runs one `/query` per tile with the dashboard's date
+   override applied. There is a route for each step but no single call.
+   Filled by `dashboards.get` with `run: true`, and by `plot` with a
+   dashboard source.
+7. **Usage page totals.** Top events, shares and "Other events" are summed
+   in the browser from the raw daily rows of `/usage`. This is minor, and
+   `usage.get` adds the same totals.
+
+Things deliberately left out of MCP:
+
+- Sign-up, sign-in and sign-out, which are cookie sessions for a person.
+- Personal API key management (`research.md` "Choices made for 0.7",
+  "Credentials over MCP").
+- `/feature_flags/local_evaluation`, an SDK route that `flags.evaluate`
+  replaces for agents.
+- Every SDK route in `protocol.md`.
+
+The API can also do a few things the web app cannot, and MCP keeps them:
+editing an experiment's fields, deleting a person but keeping their
+events, a dashboard's `pinned` and `description`, an insight's
+`description`, and uploading source maps (the web app only shows the CLI
+command).
+
+### Catalog
+
+Every human action in `src/ui/app.ts`, the route it calls (paths under
+`/api/projects/:id` are shortened to start at `/`), and the MCP operation
+that does the same. `catalog.ts` holds the same rows, with each
+operation's input schema, and the parity test keeps both true (R33).
+
+Class: **R** read (`call_read`), **W** write (`call_write`), **D**
+destructive or live-traffic (`call_destructive`, confirmed; R37). The
+core tools in the last column of a row are shortcuts to that operation.
+
+| Screen | Human action | Route | Operation | Class |
+|---|---|---|---|---|
+| (startup) | Load instance settings | `GET /api/config` | `instance.config` | R |
+| Account | Who am I | `GET /api/me` | `instance.me` | R |
+| Errors, Issue | Assignee pickers | `GET /api/users` | `instance.users` | R |
+| Sidebar | List projects | `GET /api/projects` | `projects.list` (`list_projects`) | R |
+| Onboarding, Settings | Create project | `POST /api/projects` | `projects.create` | W |
+| Settings | Open project | `GET /` | `projects.get` | R |
+| Settings | Event and person counts line | `GET /stats` | `projects.stats` | R |
+| Settings | Install snippet, Copy | none (built in the browser) | `projects.snippet` (new) | R |
+| Settings: Project | Name, time zone | `PATCH /` | `projects.update` | W |
+| Settings: Project | Retention, discard IPs, autocapture off, record sessions, heatmaps | `PATCH /` | `projects.update` | D |
+| Settings: Session replay | Save replay settings | `PATCH / {replay_config}` | `projects.update` | D |
+| Settings: Usage limits | Save limits, remove limits | `PATCH / {limits}` | `projects.update` | D |
+| Settings: Error tracking | Exception autocapture switch | `PATCH / {error_tracking}` | `projects.update` | D |
+| Settings: Public demo | Show read-only to visitors | `PATCH / {public_demo}` | `projects.update` | D |
+| Settings: Danger zone | Reset project API key | `POST /reset_token` | `projects.reset_token` | D |
+| Settings: Danger zone | Delete project (type its name) | `DELETE /` | `projects.delete` | D |
+| Insight editor | Run trends, funnel, retention (hot or cold) | `POST /query` | `insights.run` (`run_query`) | R |
+| Insight editor | See the chart | none (SVG in the browser) | `plots.create` (`plot`) | R |
+| Insights | List | `GET /insights` | `insights.list` | R |
+| Insight | Open | `GET /insights/:short_id` | `insights.get` | R |
+| Insight | Save insight, Save | `POST /insights`, `PATCH /insights/:short_id` | `insights.create`, `insights.update` | W |
+| Insight | Delete | `DELETE /insights/:short_id` | `insights.delete` | D |
+| Insight, Dashboard | Add to dashboard | `POST /dashboards/:id/tiles` | `dashboards.add_tile` | W |
+| Dashboards | List | `GET /dashboards` | `dashboards.list` | R |
+| Dashboards | New dashboard | `POST /dashboards` | `dashboards.create` | W |
+| Dashboard | Open, tiles run their queries | `GET /dashboards/:id`, then `POST /query` per tile | `dashboards.get` (`run: true`) | R |
+| Dashboard | Date range for all tiles | `PATCH /dashboards/:id {date_from}` | `dashboards.update` | W |
+| Dashboard | Remove tile (✕) | `DELETE /dashboards/:id/tiles/:insight_id` | `dashboards.remove_tile` | W |
+| Dashboard | Delete | `DELETE /dashboards/:id` | `dashboards.delete` | D |
+| Events | List, filter, Load more, Reload | `GET /events` | `events.list` | R |
+| Pickers | Event and property names | `GET /definitions` | `definitions.get` (`get_schema`) | R |
+| Filter editor | Value suggestions | `GET /property_values` | `properties.values` | R |
+| Persons | Search | `GET /persons` | `persons.list` | R |
+| Person | Open (properties, events, recordings) | `GET /persons/:uuid` (+ events, recordings) | `persons.get` | R |
+| Person | Delete person and events | `DELETE /persons/:uuid?delete_events=1` | `persons.delete` | D |
+| SQL | Run (hot or cold) | `POST /sql` | `sql.run` (`run_sql`) | R |
+| Feature flags | List | `GET /feature_flags` | `flags.list` | R |
+| Feature flags | On/off switch | `PATCH /feature_flags/:id {active}` | `flags.update` | D |
+| Flag editor | Open | `GET /feature_flags/:id` | `flags.get` | R |
+| Flag editor | Create flag, Save flag | `POST /feature_flags`, `PATCH /feature_flags/:id` | `flags.create`, `flags.update` | W while the flag is and stays off, else D |
+| Flag editor | Delete | `DELETE /feature_flags/:id` | `flags.delete` | D |
+| Experiments | List | `GET /experiments` | `experiments.list` | R |
+| Experiment | Open, results | `GET /experiments/:id`, `GET …/results` | `experiments.get`, `experiments.results` | R |
+| New experiment | Save as draft (creates the flag, off) | `POST /experiments` | `experiments.create` | W |
+| (API only) | Edit an experiment's fields | `PATCH /experiments/:id` | `experiments.update` | W |
+| Experiment | Launch, Stop | `PATCH /experiments/:id {action}` | `experiments.launch`, `experiments.stop` | D |
+| Experiment | Delete (flag kept) | `DELETE /experiments/:id` | `experiments.delete` | D |
+| Surveys | List | `GET /surveys` | `surveys.list` | R |
+| Survey | Open, results, iteration | `GET /surveys/:id`, `GET …/results?iteration=` | `surveys.get`, `surveys.results` | R |
+| Survey editor | Create survey, Save survey | `POST /surveys`, `PATCH /surveys/:id` | `surveys.create`, `surveys.update` | W while draft, else D |
+| Survey | Launch, Stop, Resume | `PATCH /surveys/:id {action}` | `surveys.launch`, `surveys.stop`, `surveys.resume` | D |
+| Survey | Delete | `DELETE /surveys/:id` | `surveys.delete` | D |
+| Actions | List | `GET /actions` | `actions.list` | R |
+| Action editor | Open | `GET /actions/:id` | `actions.get` | R |
+| Action editor | Create action, Save action | `POST /actions`, `PATCH /actions/:id` | `actions.create`, `actions.update` | W |
+| Action editor | Delete | `DELETE /actions/:id` | `actions.delete` | D |
+| Cohorts | List | `GET /cohorts` | `cohorts.list` | R |
+| Cohort | Open, members | `GET /cohorts/:id`, `GET …/persons` | `cohorts.get`, `cohorts.members` | R |
+| Cohort editor | Create cohort, Save cohort (criteria or CSV) | `POST /cohorts`, `PATCH /cohorts/:id` | `cohorts.create`, `cohorts.update` | W |
+| Cohort | Add persons to a static cohort | `POST /cohorts/:id/persons` | `cohorts.add_members` | W |
+| Cohort | Remove a member | `DELETE /cohorts/:id/persons/:uuid` | `cohorts.remove_member` | W |
+| Cohort | Recalculate | `POST /cohorts/:id/calculate` | `cohorts.calculate` | W |
+| Cohort | Delete | `DELETE /cohorts/:id` | `cohorts.delete` | D |
+| Session replay | List, Load more, Reload | `GET /session_recordings` | `recordings.list` | R |
+| Recording | Open | `GET /session_recordings/:session` | `recordings.get` | R |
+| Recording | Play | `GET …/snapshots?paged=1` | `recordings.snapshots` (raw, paged) | R |
+| Recording | Console panel | none (parsed in the browser) | `recordings.console` (new) | R |
+| Recording | Network panel | none (parsed in the browser) | `recordings.network` (new) | R |
+| Recording | Events in this session | `GET /events?properties=[$session_id]` | `events.list` | R |
+| Recording | Delete | `DELETE /session_recordings/:session` | `recordings.delete` | D |
+| Heatmaps | Pages with data | `GET /heatmaps/urls` | `heatmaps.urls` | R |
+| Heatmaps | Clicks, rage, dead clicks, mouse moves | `GET /heatmaps` | `heatmaps.get` | R |
+| Heatmaps | Scroll depth | `GET /scroll_depth` | `heatmaps.scroll_depth` | R |
+| Usage | Meters, per day, cost, Days picker | `GET /usage` | `usage.get` | R |
+| Usage, sidebar badge | Alerts list, unread count | `GET /alerts` | `alerts.list` | R |
+| Usage | Mark all read | `POST /alerts/read` | `alerts.mark_read` | W |
+| Usage | Send test alert (sends email) | `POST /alerts/test` | `alerts.test` | D |
+| Error tracking | List: tabs, search, sort, release, assignee | `GET /error_issues` | `errors.list` | R |
+| Error tracking | Release picker | `GET /error_issues/releases` | `errors.releases` | R |
+| Issue | Open | `GET /error_issues/:id` | `errors.get` | R |
+| Issue | Resolve, Suppress, Reopen, assign | `PATCH /error_issues/:id` | `errors.update` | W |
+| Error tracking | Merge selected | `POST /error_issues/:id/merge` | `errors.merge` | D |
+| Issue | Split out (confirmed in the UI) | `POST /error_issues/:id/split` | `errors.split` | D |
+| Settings: Error tracking | Grouping rules list | `GET /error_grouping_rules` | `errors.grouping_rules.list` | R |
+| Settings: Error tracking | Add rule, enable switch | `POST`, `PATCH /error_grouping_rules[/:id]` | `errors.grouping_rules.create`, `.update` | W |
+| Settings: Error tracking | Delete rule | `DELETE /error_grouping_rules/:id` | `errors.grouping_rules.delete` | D |
+| Settings: Error tracking | Suppression rules list | `GET /error_suppression_rules` | `errors.suppression_rules.list` | R |
+| Settings: Error tracking | Add suppression rule, enable switch | `POST`, `PATCH /error_suppression_rules[/:id]` | `errors.suppression_rules.create`, `.update` | D (drops incoming data); disabling is W |
+| Settings: Error tracking | Delete suppression rule | `DELETE /error_suppression_rules/:id` | `errors.suppression_rules.delete` | D |
+| Settings: Error tracking | Source maps list | `GET /symbol_sets` | `sourcemaps.list` | R |
+| (CLI only) | Upload a source map | `PUT /symbol_sets?url=&release=` | `sourcemaps.upload` | W |
+| Settings: Error tracking | Delete source map | `DELETE /symbol_sets/:id` | `sourcemaps.delete` | D |
+| LLM analytics | Overview, filters | `GET /llm/overview` | `llm.overview` | R |
+| LLM analytics | Traces, filters, search | `GET /llm/traces` | `llm.traces` | R |
+| Trace | Open | `GET /llm/traces/:trace_id` | `llm.trace` | R |
+| Account | Personal API keys | `/api/personal_api_keys` | excluded (`research.md` "Choices made for 0.7", "Credentials over MCP") | |
+| Account | Connected apps, Revoke, Authorize screen | `/api/oauth/*` | excluded (credentials) | |
+| Sign-in screens | Sign up, sign in, sign out | `/api/signup`, `/api/login`, `/api/logout` | excluded (browser sessions) | |
+
+Agent-only operations (R36), in the same catalog:
+
+| Operation | Core tool | Class |
+|---|---|---|
+| `plots.create`, `plots.get`, `plots.list` | `plot` | R |
+| `plots.save` | `save_plot` | W |
+| `insights.explain_change` | `explain_change` | R |
+| `recordings.summary` | `summarize_recording` | R |
+| `projects.verify_installation` | | R |
+| `flags.evaluate` | | R |
+| `items.search`, `items.fetch` | `search`, `fetch` | R |
+| `playbooks.get` (the prompts' text, for clients without prompts) | | R |
+
+That is 100 parity operations and 11 agent-only ones, 111 in all.
+`plots.create` appears in both lists because it also fills the chart gap.
+
+## MCP tools (`worker/mcp/tools.ts`, 0.7)
+
+Tool names use `snake_case`. Every project-level tool takes `project_id`;
+a credential bound to one project may leave it out. Descriptions are short
+and say when to use the tool, not how it works.
+
+| Tool | Input | Output | Annotations |
+|---|---|---|---|
+| `list_projects` | none | projects you can reach: id, name, time zone, retention, which features are on | read-only, idempotent |
+| `get_schema` | `project_id`, `search?`, `docs?` (`query`, `sql`: also return that guide, the same text as the `analytics://docs/*` resource) | events (30-day count, last seen), event and person properties with types and up to 10 example values, actions, cohorts, SQL tables and columns, query kinds, and whether there is a cold tier | read-only, idempotent |
+| `run_query` | `project_id`, `query` (Trends, Funnels, Retention or Events query JSON), `source?` (`hot`, `cold`), `render?` | the `/query` result, plus a plot (as `plot`) when `render` | read-only, idempotent |
+| `run_sql` | `project_id`, `query`, `source?`, `render?`, `chart?` | `{columns, types, rows, hasMore}` up to 500 rows, plus a plot when `render` | read-only, idempotent |
+| `plot` | `project_id`, `source` (exactly one of `insight`, `query`, `sql`, `dashboard`, `data`), `chart?`, `format?` (`png`, `svg`, `both`) | image content, text summary, `resource_link` to the plot; `structuredContent` `{plot_id, url, png_url, svg_url, csv_url, chart, data, truncated, summary}` | read-only (the stored plot expires and changes nothing anyone sees) |
+| `save_plot` | `project_id`, `plot_id`, `name`, `dashboard_id?` or `new_dashboard?` | the insight (and dashboard) with links | write |
+| `explain_change` | `project_id`, `insight` or `query`, `series?`, `at?`, `baseline?`, `dimensions?`, `render?` | `{at, value, baseline, change, change_pct, z, contributors, data_problems, next_queries}` | read-only, idempotent |
+| `summarize_recording` | `project_id`, `session_id`, `max_items?` | `{recording, active_s, pages, timeline, console_errors, failed_requests, exceptions, links}` and a one-paragraph summary | read-only, idempotent |
+| `search_operations` | `query` (words or a regular expression), `class?` | up to 20 `{name, title, class}`, best first | read-only, idempotent |
+| `describe_operation` | `name` | title, description, class, input schema, one example, related operations | read-only, idempotent |
+| `call_read` | `operation`, `project_id?`, `args` | the operation's result | read-only |
+| `call_write` | `operation`, `project_id?`, `args` | the operation's result | not read-only, not destructive |
+| `call_destructive` | `operation`, `project_id?`, `args`, `confirm_token?`, `confirm_name?` | a confirmation request, or the result | destructive, open-world (the test alert sends email) |
+| `search` | `query` (one string, as OpenAI requires) | `{results: [{id, title, url}]}`, at most 20 | read-only, idempotent |
+| `fetch` | `id` (from `search`) | `{id, title, text, url, metadata}` | read-only, idempotent |
+
+"Read-only" means `readOnlyHint: true`, which ChatGPT runs without asking.
+Every other tool is asked about. Every tool sets all four annotations
+explicitly. Grok Bot does not show annotations to its agent in the tool
+list (observed; `research.md` "MCP clients (0.7)", G5), so nothing may rely
+on them there: the split into `call_read`, `call_write` and
+`call_destructive`, the scopes and the token do the work. Each tool's
+`_meta.securitySchemes` names the scope it needs: `read` for the read-only
+tools, `write` for `save_plot` and `call_write`, `destructive` for
+`call_destructive`.
+
+The query input schemas are compact and point to `analytics://docs/query`
+for the full field list, so `tools/list` stays near 6k tokens. The query
+docs list only what this instance does: TrendsQuery math, breakdown,
+compare and display; FunnelsQuery window and order; RetentionQuery; and
+EventsQuery. Each comes with a worked example built from
+`defaultQuery()`.
+
+## MCP search and fetch (`worker/mcp/search.ts`, 0.7)
+
+- `search(query)` looks across every project the credential reaches (one
+  project for a project-bound grant), because OpenAI's shape has no
+  project argument. It matches the words of `query` against:
+  - saved insights and dashboards (name, description);
+  - flags (key, name), experiments, surveys, cohorts and actions (name);
+  - error issues (type, message);
+  - persons (email, name, distinct id: exact or prefix match only);
+  - recordings (session id, or the email of the person).
+
+  Ranking: exact match, then prefix, then word match, then most recently
+  changed; at most 20 results. Each result is `{id, title, url}`, where
+  `id` is `<kind>:<project_id>:<key>` (for example `insight:3:Ab12Cd`,
+  `person:3:<uuid>`, `recording:3:<session_id>`), `title` is the item's
+  name with its kind and project ("Insight · Shop · Weekly signups") and
+  `url` is the item's page in the web app. Events are not searched (there
+  are too many and they have no names); `fetch` of a person includes
+  their last 20 events.
+- `fetch(id)` checks the id's project against the credential and returns
+  `{id, title, text, url, metadata}`. `text` is plain text written for a
+  model:
+  - an insight: its query in words, then its latest result as a small
+    table (as `run_query`, capped at 50 rows);
+  - a dashboard: each tile's name and headline number;
+  - a person: properties, first and last seen, the last 20 events;
+  - a recording: `summarize_recording`'s timeline;
+  - an error issue: message, first and last seen, count, the top stack
+    frames;
+  - a flag, experiment or survey: its settings and status, and an
+    experiment's latest results.
+
+  `metadata` holds `kind`, `project_id`, `created_at` and `updated_at`.
+  Text over the R37 limit is cut with a note. Captured values follow R37
+  (marker, clipping).
+- Both answer as OpenAI asks: `structuredContent` is the object, and the
+  single text item is the same object as JSON. Both run under `read`
+  scope, are listed on `/mcp/demo` over demo projects, and are operations
+  `items.search` and `items.fetch` so tests and the audit see them like
+  any other call.
+
+## MCP authorization (`worker/oauth.ts`, `migrations/0006_v07.sql`, 0.7)
+
+```sql
+CREATE TABLE oauth_clients (id TEXT PRIMARY KEY,              -- metadata-document URL or a random id for registered clients
+  kind TEXT NOT NULL,                                          -- 'cimd' | 'dcr'
+  name TEXT, uri TEXT, logo_uri TEXT, redirect_uris TEXT NOT NULL, created_at TEXT NOT NULL, fetched_at TEXT);
+CREATE TABLE oauth_grants (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id TEXT NOT NULL REFERENCES oauth_clients(id), scope TEXT NOT NULL,
+  project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,  -- null = all projects
+  created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT);
+CREATE TABLE oauth_codes (code_hash TEXT PRIMARY KEY, grant_id INTEGER NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
+  redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT);
+CREATE TABLE oauth_tokens (token_hash TEXT PRIMARY KEY, grant_id INTEGER NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT);   -- kind 'access' | 'refresh'
+CREATE TABLE mcp_confirmations (token_hash TEXT PRIMARY KEY, principal TEXT NOT NULL, operation TEXT NOT NULL,
+  args_hash TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT);
+CREATE TABLE mcp_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, principal TEXT NOT NULL,  -- 'key:<id>' | 'grant:<id>'
+  client TEXT, project_id INTEGER, operation TEXT NOT NULL, target TEXT, class TEXT NOT NULL, ok INTEGER NOT NULL, at TEXT NOT NULL);
+```
+
+- Metadata:
+  - The protected resource document is `{resource: "<SITE_URL>/mcp",
+    authorization_servers: ["<SITE_URL>"], scopes_supported: ["read",
+    "write", "destructive"], bearer_methods_supported: ["header"],
+    resource_name: app_name}`. The root copy says `resource:
+    "<SITE_URL>"`, as RFC 9728 requires for that path.
+  - The authorization server document lists the endpoints, plus
+    `code_challenge_methods_supported: ["S256"]`, `grant_types_supported:
+    ["authorization_code", "refresh_token"]`,
+    `token_endpoint_auth_methods_supported: ["none"]`,
+    `response_types_supported: ["code"]`, `response_modes_supported:
+    ["query"]`, `scopes_supported: ["read", "write", "destructive"]`,
+    `client_id_metadata_document_supported: true`,
+    `registration_endpoint` and
+    `authorization_response_iss_parameter_supported: true`. No OpenID
+    scopes are listed, so ChatGPT does not ask for `openid`, `email` or
+    `profile`.
+
+  This is the same shape Spekkr's own MCP server publishes (checked live
+  on 30 Nov 2026), and Grok Bot signs in to Spekkr with it.
+- Client ID Metadata Documents: `client_id` is an `https` URL. The server
+  fetches it with a 5-second timeout and a 64 KB limit, and only from
+  public addresses. The document's `client_id` must equal its URL. The
+  server caches it for 24 hours in `oauth_clients`. It must name at
+  least one `redirect_uris` entry, and its auth methods must include
+  `none` (R34). Unknown fields are ignored. `redirect_uri` matching is
+  R34's rule, shared with registration in one `checkRedirectUri()`
+  the same rule Spekkr's own authorization server applies.
+- Registration (`/oauth/register`): `redirect_uris` is required (1-10, R34
+  forms); `client_name`, `client_uri`, `logo_uri`, `application_type`,
+  `grant_types`, `response_types` and `scope` are optional and kept when
+  valid. The response is 201 with `client_id`, `client_id_issued_at`,
+  `token_endpoint_auth_method: "none"` and the stored metadata. Errors are
+  400 `invalid_redirect_uri` or `invalid_client_metadata`. `GET` is 405.
+  There are 10 registrations an hour per IP, and the client is marked
+  unverified.
+- `authenticate()` gains a third path: `Bearer pho_…` gives `{user, via:
+  'oauth', scope, projectId, grantId}`. It is accepted only by
+  `handleMcp`; `handleApi` answers 401 for it.
+- The consent screen is an app route (`/oauth/authorize?…`) rendered by
+  `app.ts`. It reads the request with `GET /api/oauth/request?…`, which
+  checks the client, redirect, PKCE and resource before anything is shown.
+  Allow and Deny call `POST /api/oauth/decide` (cookie and Origin
+  check), which returns the redirect URL with `code`, `state` and `iss`
+  (or `error=access_denied`, also with `state` and `iss`).
+  Errors that make the redirect unsafe (an unknown client or a bad
+  redirect) are shown on the page. Everything else is sent back to the
+  client's redirect.
+
+## Plots (`shared/chart.ts`, `worker/plots.ts`, `worker/png.ts`, 0.7)
+
+- `renderChart` turns `{type, series | rows, x, y, …}` into an SVG string,
+  using the same palette (`color(i)`), axis rule (`niceMax`) and number
+  formats as `app.ts`, so a plot and the Insight screen agree. The app's
+  existing DOM charts are left alone. The new `SQLChart` and `StaticChart`
+  tiles use `renderChart`, inserting its SVG.
+- PNG: `@resvg/resvg-wasm`, initialized once per isolate, renders at the
+  requested size at 2× for sharpness. Text uses one bundled OFL font
+  (Latin and Latin-1, regular and bold, about 150 KB, with its licence in
+  `public/static/fonts/`). Glyphs it lacks render as boxes, which is noted
+  in `spec.md` "Out of scope for 0.7".
+- Storage: R2 `REPLAY` bucket, `plots/<pid>/<plot_id>/` holding
+  `plot.json` (source, resolved chart settings, data, project time zone,
+  creation time) plus `chart.png` and `chart.svg`. `plot_id` is a
+  UUIDv7. The daily cron deletes unsaved plots over 30 days old. Deleting a
+  project deletes `plots/<pid>/`.
+- Routes (owner API):
+  - `GET /api/projects/:id/plots` (latest 50);
+  - `GET /plots/:plot_id`;
+  - `GET /plots/:plot_id/chart.png`;
+  - `GET /plots/:plot_id/chart.svg`;
+  - `GET /plots/:plot_id/data.csv`;
+  - `POST /plots/:plot_id/save` `{name, dashboard_id?, new_dashboard?}`.
+
+  These are operations too (`plots.*`).
+- Dashboard source: the grid is two columns. Tiles run with the
+  dashboard's date range like the Dashboard screen, and the image is at
+  most 2400 × 4000.
+- `save_plot`:
+  - An insight or query source makes an insight with that query, with
+    `trendsFilter.display` set from the chart type where one exists.
+  - SQL makes `{kind: "SQLChart", query, source, chart}`.
+  - Data makes `{kind: "StaticChart", columns, rows, chart, captured_at}`.
+
+  The store's insight validation accepts the two new kinds, and `/query`
+  runs `SQLChart` through `sqlQuery`.
+
+## Explain change (`worker/mcp/analysis.ts`, 0.7)
+
+1. Run the trends query once over the window plus the baseline (4 weeks
+   more for daily intervals, 8 intervals more otherwise).
+2. Choose the interval: `at`, or the largest |z| against its own baseline
+   (mean and standard deviation of the baseline intervals). The change is
+   value minus baseline mean.
+3. For each dimension, run the same query with a breakdown on it,
+   limited to the chosen interval and its baseline intervals. Use the top
+   25 values plus "Other". A value's contribution is its own change. Its
+   share is that contribution divided by the total change. Dimensions are
+   ranked by how much of the change their top 3 values explain.
+4. Check data problems from `usage` (cap state and sampling on those
+   days), `stats` and `definitions` (first seen), and the project's
+   retention.
+5. Return contributors sorted by |share|, at most 5 per dimension and 20
+   in all. Also return up to three `next_queries` (for example the same
+   series broken down by the top dimension), written as `run_query`
+   inputs.
+
+Breakdown queries run concurrently. The whole call is one heavy call. It
+supports math `total`, `dau` and `unique_session`; property sums and
+averages are explained by value only. Funnels are listed under "Not built
+in 0.7".
+
+## Recording summaries (`shared/replay-panels.ts`, 0.7)
+
+`shared/replay-panels.ts` takes the console and network parsing out of
+`replayPage` (`collect`) unchanged, so the screen and MCP read recordings
+the same way. The summary pages through snapshots server-side (stopping
+at 100 MB) and takes these from them:
+- console rows;
+- network rows;
+- navigations (meta events);
+- active time (gaps over 5 s between user input events count as idle).
+
+It joins these with the session's events (`$pageview`, `$autocapture`
+with `$el_text`, `$rageclick`, `$exception` with issue ids, custom
+events). The text summary is built from the numbers, not by a model. For
+example: "4 min 12 s, 2 min 40 s active, 3 pages. 2 console errors. POST
+/api/checkout failed (500) at 2:31. Rage click on "Pay" at 2:35."
+
+## MCP resources and prompts (`worker/mcp/prompts.ts`, 0.7)
+
+- Resources are listed through templates. The schema resource is
+  `get_schema`'s result. The docs resources are Markdown in
+  `prompts.ts`. The plot resource is a PNG blob plus a JSON resource.
+  `ttlMs` is 60 s for the schema, one day for docs and 30 days for plots.
+- Prompts take arguments and return one user message that names the tools
+  to use and what to produce:
+  - `weekly_report(project_id, week?)`: key trends against the previous
+    week, plots, `explain_change` for the largest move, new error issues,
+    experiment status; it ends with a short report and offers
+    `save_plot`.
+  - `investigate_change(project_id, insight | event, date?)`.
+  - `triage_errors(project_id, since?)`: new and rising issues, each with
+    a recording summary when one exists, and suggested status and
+    assignee as a list for the person to approve.
+  - `experiment_readout(project_id, experiment_id)`.
+- `playbooks.get(name, args)` returns the same message as text, so an
+  agent in a client without prompts (the Responses API has none) can
+  follow a playbook. The instructions mention it in one clause.
+
+## MCP safety (`worker/mcp/confirm.ts`, 0.7)
+
+- An operation's class is fixed in `catalog.ts`. Where it depends on the
+  arguments (`projects.update` by field; `flags.update` by whether the
+  flag is or becomes on; `surveys.update` by status;
+  `errors.suppression_rules.update` by `enabled`), a `classify(args,
+  current)` function in the catalog row decides it, and the tests cover
+  each branch.
+- Confirmation token: 32 random bytes, base64url, stored as SHA-256 in
+  `mcp_confirmations` with the principal, operation, SHA-256 of the
+  canonical JSON of the arguments, and an expiry 5 minutes ahead. Using a
+  token sets `used_at`, and a second use is `confirmation_used`. The
+  elicitation path puts the same token in `requestState`.
+- Previews are written by each destructive operation's `preview(args,
+  current)` from current state. For example: "Delete project "Shop"
+  (id 3): 1.2M events, 4,210 persons, 312 recordings, 18 insights. This
+  cannot be undone."
+- Rate limiting uses two Workers rate-limiting bindings, `MCP_CALLS`
+  (120 per 60 s) and `MCP_HEAVY` (20 per 60 s), keyed by principal (or
+  `ip:<CF-Connecting-IP>` for `/mcp/demo`, at a quarter of the limit). The
+  bindings are per location and eventually consistent. That is enough to
+  stop runaway loops, which is their job; they are not billing.
+- Clipping walks each result once. Strings from captured fields (an
+  allow-list of keys: `properties`, `person.properties`, `$el_text`,
+  console text, survey answers, `$ai_input`, `$ai_output_choices`, …)
+  over 1,000 characters become the first 1,000 plus `…[clipped]`.
+
+## MCP client compatibility (0.7)
+
+What each release-blocking client supports, and what the server does so
+that one endpoint works for all of them (`spec.md` R38). Bracketed codes
+point to the sources in `research.md` "MCP clients (0.7)". *Unverified*
+means no document or test settles it yet; task 44 records the real answer,
+and the server's choice already works whichever way it turns out.
+
+| Area | Grok Bot connector | ChatGPT (developer mode, apps) | Responses API `mcp` tool | Server's choice |
+|---|---|---|---|---|
+| Transport | Remote HTTPS URL [G1]; Spekkr's JSON-only Streamable HTTP works [G4] | SSE or Streamable HTTP [O3] | Streamable HTTP or SSE [O1] | Streamable HTTP, JSON responses only, no `GET` stream |
+| Protocol revision | *Unverified*; Spekkr answers 2024-11-05 to 2026-07-28 and works [G4] | *Unverified*; OpenAI's own examples are stateless JSON servers built on the official SDKs [O5] | *Unverified* | All five revisions; nothing depends on 2026-07-28 |
+| Credentials | OAuth, or custom HTTP headers, or a typed client id and secret [G1] | OAuth, no auth, or mixed; no custom keys [O2, O3] | `authorization` (a token) or `headers`, not both [O1, O6] | OAuth or a `phx_` key |
+| Discovery | *Unverified* which documents it reads; works with Spekkr's [G2, G4] | 401 `resource_metadata`, then RFC 8414 or OpenID metadata [O2] | none (the caller brings a token) | 401 with `resource_metadata` and `scope`; both protected resource paths |
+| Client registration | *Unverified* which; Spekkr offers both and works [G2, G4] | Client ID Metadata Document (`none` or `private_key_jwt`), else registration, else a typed client [O2] | none | both, public clients, method `none` |
+| Redirect URI | *Unverified*; Cursor uses `https://www.cursor.com/agents/mcp/oauth/callback` and `http://localhost:8787/callback` [G3] | `https://chatgpt.com/connector_platform_oauth_redirect` when `iss` is handled, else `…/connector/oauth/{callback_id}` [O2] | none | any `https`, loopback on any port, or app scheme; exact match |
+| PKCE, `resource`, `iss` | S256 and `resource` in Cursor [G3]; *unverified* for Grok Bot | S256 must be advertised; `resource` sent; `iss` required in every response once advertised [O2] | none | S256 only; `resource` optional; `iss` always |
+| Annotations | not shown to the agent (observed) [G5]; Cursor approves by run mode [G3]; *unverified* for Grok Bot | `readOnlyHint` runs without asking; all else asks, can be approved for a conversation [O3] | listed; approval set by `require_approval` [O1] | all four set; risk split across three `call_*` tools; tokens |
+| Elicitation | *Unverified* (Cursor supports it [G3]) | *Unverified* for a stateless server [O5] | *Unverified*; no person is there to answer | forms only on 2026-07-28 when declared; token path always |
+| Images in results | *Unverified* (Cursor supports them [G3]) | not reliable; an image-only result may show as `{}` [O7] | *Unverified* | image added, never alone; text first |
+| `structuredContent`, `outputSchema` | text observed on Spekkr [G5] | supported; `search` and `fetch` need both [O4, O8] | *Unverified* | both, plus text |
+| `search` and `fetch` | not needed | needed for deep research and company knowledge [O3, O8] | optional | provided |
+| Resources, prompts | *Unverified* | *Unverified* | not used (tools only) [O1] | offered; all content also via tools |
+| Tool count, result size | *Unverified* | *Unverified* | `allowed_tools`, `defer_loading` [O1, O6] | 15 tools; R37 caps |
+
+**Where the clients disagree, and the resolution:**
+
+1. *Protocol revision.* 2026-07-28 is the newest revision, but none of the
+   three documents speaking it. The server answers every revision, and
+   2026-07-28 only adds optional extras (`research.md` "Choices made for
+   0.7", "Protocol revisions and transport").
+2. *Streams.* ChatGPT and the Responses API accept SSE, but nothing says
+   Grok Bot handles an SSE answer to `POST`. The server never streams,
+   so there are no progress notifications.
+3. *Keys.* The Responses API and Grok Bot can send a key; ChatGPT cannot.
+   Both OAuth and `phx_` keys work on `/mcp` (`research.md` "Choices made
+   for 0.7", "Credentials over MCP").
+4. *Client authentication.* ChatGPT's metadata document prefers
+   `private_key_jwt`; Cursor registers as a public client. The server
+   supports only `none`, which both list, and accepts a document whose
+   methods include it.
+5. *Asking for more access.* The MCP specification uses HTTP 403;
+   ChatGPT expects a tool error with `_meta["mcp/www_authenticate"]`. The
+   server sends the tool error, with words for clients that do neither
+   (`research.md` "Choices made for 0.7", "Asking for more access").
+6. *Approval.* ChatGPT decides from `readOnlyHint` and can remember an
+   approval; Grok Bot's agent does not see annotations; the Responses API
+   follows `require_approval`. The server's own token makes every
+   destructive call preview first, whatever the client does.
+7. *Images.* Grok Bot (through Cursor) may show them; ChatGPT may drop
+   them. The text item always carries the numbers and the link.
+8. *Metadata path.* ChatGPT may read the root protected resource document;
+   others read the `/mcp` one. Both exist, and `resource` may be either
+   value or absent.
+
+## Screens (0.7)
+
+- **Authorize** (`/oauth/authorize`): client name and host, "Unverified
+  app" tag when registered without a metadata document, account, access
+  choice, project choice, Allow and Deny.
+- **Account**, new section "Connected apps": a table (app, access,
+  projects, connected, last used, Revoke) and, under each, "Recent
+  changes" (the last 50 audit rows).
+- **Plot** (`/project/:id/plots/:plot_id`): title, chart (the stored SVG),
+  data table (first 500 rows), "Download CSV", "Save to dashboard" (a
+  picker with "New dashboard…"), "Open as insight" for query plots, and
+  the time it was made and by which app.
+- **Insights and Dashboard**: `SQLChart` and `StaticChart` tiles and
+  editors. The SQL chart editor is the SQL box plus chart type, x, y and
+  series pickers. The snapshot is read-only, with "Snapshot taken
+  <date>" shown.
+- **Usage**: "MCP calls" in "Requests this month".
+
+## Cloudflare config (0.7)
+
+```jsonc
+"ratelimits": [
+  { "name": "MCP_CALLS", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+  { "name": "MCP_HEAVY", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
+]
+```
+
+Neither binding is required. Without them, limits are not enforced and
+the Usage screen notes it. No new secrets are needed: OAuth tokens are
+random and hashed, and nothing is signed. One optional variable,
+`MCP_TRACE` (`"1"` turns on R38's request log), is off unless set.
+
+## Tests (0.7)
+
+- `tests/mcp.test.ts`, `tests/mcp-auth.test.ts`, `tests/plots.test.ts`,
+  `tests/mcp-analysis.test.ts` and `tests/mcp-safety.test.ts` run in
+  workerd like the rest. The MCP client in these tests is the official
+  TypeScript SDK client, pointed at `SELF.fetch`, so the tests use a real
+  client's wire format rather than hand-written JSON.
+- Stored SVG files for `renderChart` are in `tests/fixtures/charts/`, one
+  per type and theme. A change to the drawing shows as a diff to review.
+- `e2e/mcp.ts` (`E2E_EMAIL=… npm run e2e:mcp` against `npm run dev`)
+  runs the R37 journey with the official client's Streamable HTTP
+  transport and its OAuth provider. Playwright approves the consent screen
+  and opens the plot and dashboard links. It reuses the session the main
+  e2e recorded, so the recording summary has real console output.
+- `tests/mcp-compat.test.ts` replays the fixtures recorded from Grok
+  Bot, ChatGPT and the Responses API (task 44): each recorded request is
+  sent to `SELF.fetch` with tokens swapped for test ones, and the test
+  checks the status, headers and the fields the client read. A fixture
+  is plain JSON, so when a client changes, re-recording it shows the
+  change as a diff.
+- `scripts/compat-responses.mjs` (`npm run compat:responses`, needs
+  `OPENAI_API_KEY`, `COMPAT_URL` and `COMPAT_KEY`, a `phx_` key on a test
+  instance) calls the Responses API with the README's `mcp` tool entry
+  and checks that `mcp_list_tools` lists the 15 tools, a `run_query`
+  call returns the Insight screen's number, `plot` returns text with the
+  Plot link, a `call_write` with approval required comes back as an
+  `mcp_approval_request`, and `call_destructive` returns
+  `confirmation_required` before it acts.
+- Before release, check by hand against a deployed instance with these
+  real clients (task 53 lists the steps):
+  - Grok Bot (connector with OAuth, and with a `phx_` header);
+  - ChatGPT developer mode (OAuth through its metadata document;
+    `/mcp/demo` with no auth);
+  - MCP Inspector;
+  - Claude Code (`claude mcp add --transport http analytics
+    https://<host>/mcp`);
+  - one desktop client (Claude or Cursor).
+
+  For each, connect, ask for a weekly trend, a plot and a flag deletion,
+  and note the protocol version the trace shows. Results go in
+  `compat07.md`; screenshots of the consent screen, a plot in each client
+  and the Connected apps table go in `shots07/`.
+
+## Not built in 0.7
+
+### Not recommended
+
+- **A tool that captures events.** It would mix agent traffic into real
+  data. An agent that needs test events can use posthog-node like any
+  server.
+- **A natural-language query tool.** The agent is already the language
+  model. A hidden translation step would hide the query that produced a
+  number.
+- **A raw HTTP passthrough to `/api`.** It would skip the classes,
+  confirmations and audit.
+- **Managing personal API keys or grants over MCP.** See `research.md`
+  "Choices made for 0.7", "Credentials over MCP".
+- **Images of recordings or heatmaps over the real page.** These need a
+  server-side browser, which stays out of scope.
+
+- **Server-sent event responses.** Progress notifications would need
+  every client to handle a stream on `POST`, and no feature needs them
+  (`research.md` "Choices made for 0.7", "Protocol revisions and transport").
+
+### Later
+
+- An interactive chart for hosts that support MCP Apps (`ui://`
+  resources), using the same `renderChart`. ChatGPT, Claude and Cursor
+  render these, and it is the way to show a chart inside ChatGPT
+  (`research.md` "Choices made for 0.7", "Charts in ChatGPT").
+- A profile tool marked in metadata for ChatGPT's multi-account labels
+  (it returns a stable opaque id for the connected user); without it,
+  linking works but ChatGPT cannot label two connected accounts.
+- OpenID Connect (`openid`, `email`, `userinfo`) for ChatGPT workspaces
+  that restrict connectors by email domain.
+- A heatmap image (points over a blank viewport, with scroll depth).
+- `explain_change` for funnels (conversion change by breakdown).
+- Alert notifications over `subscriptions/listen`.
+- Scheduled reports, such as a weekly report sent by email.
