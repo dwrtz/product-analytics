@@ -6,6 +6,9 @@ It is normative: a build that follows it accepts unmodified SDKs.
 `test-vectors.json` holds worked examples. Section references in brackets
 point to the PostHog MIT source the rule was read from (commit and paths in
 `research.md`); "observed" means seen in recorded SDK traffic.
+Section 23 (0.7) is the one exception: it is the MCP and OAuth format AI
+agents use, taken from the MCP specification and the clients' documents,
+not from PostHog.
 
 ## 1. Endpoints
 
@@ -706,3 +709,188 @@ Endpoints (in addition to every capture path in section 1):
   "type": "error_tracking_issue_property"}]}`. posthog-js evaluates it
   before sending an exception; the server applies the same rules at
   ingest (`test-vectors.json` "suppression_rules").
+
+## 23. MCP server and OAuth (0.7) [MCP specification, revisions 2024-11-05 to 2026-07-28; RFC 6749, 7009, 7591, 7636, 8252, 8414, 8707, 9207, 9728; OpenAI Apps SDK and MCP guides; observed]
+
+This section is not part of the SDK protocol. It is the format AI agents
+use to reach an instance over the Model Context Protocol (MCP), and the
+OAuth flow that signs them in. It follows the MCP specification and the
+documentation of the clients it must work with (`spec.md` R38); the
+sources, and which client behaviour is still unverified, are in
+`research.md` "MCP clients (0.7)".
+
+| Path | Methods | Used by |
+|---|---|---|
+| `/mcp` | POST (GET and DELETE: 405) | MCP clients with a personal API key or an OAuth access token |
+| `/mcp/demo` | POST | MCP clients without sign-in, only with `PUBLIC_DEMO=1` (else 404) |
+| `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-protected-resource` | GET | discovery (RFC 9728) |
+| `/.well-known/oauth-authorization-server` | GET | discovery (RFC 8414) |
+| `/oauth/authorize` | GET | the person's browser: the Authorize screen |
+| `/oauth/token` | POST | code exchange and refresh |
+| `/oauth/revoke` | POST | token revocation (RFC 7009) |
+| `/oauth/register` | POST (GET: 405) | client registration (RFC 7591) |
+
+None of these paths answer on ingest-only hostnames (421 `wrong_host`,
+R2). None send CORS headers: MCP clients call from servers or native
+apps, not from web pages.
+
+### Transport
+
+- One JSON-RPC 2.0 message per `POST` body, `Content-Type:
+  application/json`. A batch (a JSON array) is answered with error
+  `-32600`. A request gets `200` with `Content-Type: application/json`
+  whatever its `Accept` header lists; a notification or a response gets
+  `202` with no body. No response is ever `text/event-stream`, and no
+  response carries `Mcp-Session-Id`.
+- The protocol revision of a request is, in order:
+  `params._meta["io.modelcontextprotocol/protocolVersion"]` (2026-07-28);
+  else the `MCP-Protocol-Version` header; else 2025-03-26. A header with
+  an unsupported value is 400. A `_meta` value other than 2026-07-28 is
+  error `-32022` (`UnsupportedProtocolVersion`) with `data.supported`
+  listing all five revisions.
+- `initialize` (2024-11-05 to 2025-11-25) answers:
+
+  ```json
+  {"protocolVersion": "<the client's, if supported, else 2025-11-25>",
+   "capabilities": {"tools": {"listChanged": false},
+                    "resources": {"listChanged": false},
+                    "prompts": {"listChanged": false}},
+   "serverInfo": {"name": "<app_name>", "version": "0.7.0"},
+   "instructions": "<at most 512 characters>"}
+  ```
+
+  `notifications/initialized` gets 202. Nothing about the client is
+  stored.
+- Methods: `initialize`, `ping`, `tools/list`, `tools/call`,
+  `resources/list`, `resources/templates/list`, `resources/read`,
+  `prompts/list`, `prompts/get`, and `server/discover` (2026-07-28). An
+  unknown method is `-32601`. 2026-07-28 results add `resultType`
+  (`"complete"`, or `"input_required"` for a confirmation form) and
+  `_meta["io.modelcontextprotocol/serverInfo"]`; lists add `ttlMs` and
+  `cacheScope: "private"`. Results of older revisions carry no field
+  their revision lacks.
+- HTTP errors: no credential, or one that is unknown, expired or revoked,
+  is 401 with
+
+  ```
+  WWW-Authenticate: Bearer resource_metadata="<SITE_URL>/.well-known/oauth-protected-resource/mcp", scope="read write destructive"
+  ```
+
+  (plus `error="invalid_token"` when a token was sent); an `Origin`
+  header other than `SITE_URL` is 403; a body over 32 MB is 413.
+
+### Tools and results
+
+- Each tool in `tools/list` has `name`, `title`, `description`,
+  `inputSchema`, `outputSchema`, all four `annotations`
+  (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
+  `openWorldHint`, never left to defaults) and
+  `_meta.securitySchemes`, for example `[{"type": "oauth2", "scopes":
+  ["read"]}]`. On `/mcp/demo` it is `[{"type": "noauth"}]`.
+- A result is `{content, structuredContent, isError?}`. `content[0]` is
+  always a `text` item; an `image` item (`image/png` or
+  `image/svg+xml`, base64) and a `resource_link` may follow. A failed
+  operation is `isError: true` with `structuredContent` `{error, detail}`
+  and the owner API's codes. A result holding data visitors sent adds
+  `_meta: {"captured_data": true}`.
+- A call beyond the grant's scope is a result, not an HTTP error:
+
+  ```json
+  {"isError": true,
+   "content": [{"type": "text", "text": "This needs Read and change. Disconnect the app and connect it again, choosing Read and change."}],
+   "structuredContent": {"error": "insufficient_scope", "detail": "…", "scope": "write"},
+   "_meta": {"mcp/www_authenticate": ["Bearer error=\"insufficient_scope\", scope=\"read write\", resource_metadata=\"<SITE_URL>/.well-known/oauth-protected-resource/mcp\""]}}
+  ```
+
+- The first call of a destructive operation answers
+  `{"status": "confirmation_required", "preview": "<text>",
+  "confirm_token": "<43 base64url characters>"}` and acts only when
+  called again with the same `operation` and `args` and that
+  `confirm_token` (`spec.md` R37).
+- `search` takes `{"query": "<text>"}` and answers `{"results": [{"id",
+  "title", "url"}]}` (at most 20). `fetch` takes `{"id": "<an id from
+  search>"}` and answers `{"id", "title", "text", "url", "metadata"}`.
+  For both, `structuredContent` is that object and the only content item
+  is the same object as JSON text. Ids are `<kind>:<project id>:<key>`
+  with kinds `insight`, `dashboard`, `person`, `recording`, `issue`,
+  `flag`, `experiment`, `survey`, `cohort` and `action`.
+
+### OAuth
+
+- Protected resource metadata, at
+  `/.well-known/oauth-protected-resource/mcp`:
+
+  ```json
+  {"resource": "<SITE_URL>/mcp", "authorization_servers": ["<SITE_URL>"],
+   "scopes_supported": ["read", "write", "destructive"],
+   "bearer_methods_supported": ["header"], "resource_name": "<app_name>"}
+  ```
+
+  The root path returns the same with `"resource": "<SITE_URL>"`.
+- Authorization server metadata:
+
+  ```json
+  {"issuer": "<SITE_URL>",
+   "authorization_endpoint": "<SITE_URL>/oauth/authorize",
+   "token_endpoint": "<SITE_URL>/oauth/token",
+   "revocation_endpoint": "<SITE_URL>/oauth/revoke",
+   "registration_endpoint": "<SITE_URL>/oauth/register",
+   "scopes_supported": ["read", "write", "destructive"],
+   "response_types_supported": ["code"], "response_modes_supported": ["query"],
+   "grant_types_supported": ["authorization_code", "refresh_token"],
+   "code_challenge_methods_supported": ["S256"],
+   "token_endpoint_auth_methods_supported": ["none"],
+   "client_id_metadata_document_supported": true,
+   "authorization_response_iss_parameter_supported": true}
+  ```
+
+  No OpenID Connect fields or scopes.
+- Clients: a `client_id` that is an `https` URL is a Client ID Metadata
+  Document, fetched with a 5-second timeout, at most 64 KB, from public
+  addresses only, and cached for 24 hours. Its `client_id` must equal the
+  URL, it must list `redirect_uris`, and its
+  `token_endpoint_auth_methods_supported` (or `token_endpoint_auth_method`)
+  must include `none`. Any other `client_id` must have been issued by
+  `/oauth/register`.
+- Registration: `POST /oauth/register` with `redirect_uris` (1-10) and
+  optional `client_name`, `client_uri`, `logo_uri`, `application_type`,
+  `grant_types`, `response_types`, `scope` and
+  `token_endpoint_auth_method`. The answer is 201 with `client_id`,
+  `client_id_issued_at`, `token_endpoint_auth_method: "none"` (whatever
+  was asked) and the stored fields. Errors are 400
+  `invalid_redirect_uri` or `invalid_client_metadata`. At most 10
+  registrations an hour per IP (429).
+- Redirect URIs: `https`, `http` on loopback (`127.0.0.1`, `[::1]`,
+  `localhost`) or an app's own scheme (such as
+  `cursor://anysphere.cursor-mcp/oauth/callback`); never `javascript`,
+  `data`, `vbscript`, `file`, `blob` or `about`, and no fragment. A
+  `redirect_uri` must equal a listed one exactly, except that a loopback
+  one matches on any port (RFC 8252).
+- Authorization request: `GET /oauth/authorize?response_type=code&client_id=…&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…`
+  with optional `scope` (space-separated) and `resource` (`<SITE_URL>/mcp`
+  or `<SITE_URL>`). An unknown client or a redirect that does not match is
+  shown on the page and never redirected to. Every other answer redirects
+  with `iss=<SITE_URL>` and `state`: `code=…` on Allow, or `error=…`
+  (`access_denied`, `invalid_request`, `invalid_scope`,
+  `invalid_target`, `unsupported_response_type`).
+- Token request (`application/x-www-form-urlencoded`):
+  `grant_type=authorization_code` with `code`, `redirect_uri`,
+  `client_id`, `code_verifier` and optional `resource`; or
+  `grant_type=refresh_token` with `refresh_token`, `client_id` and
+  optional `scope` (narrower only). A `client_secret` or Basic
+  credentials sent anyway are ignored. The answer:
+
+  ```json
+  {"access_token": "pho_…", "token_type": "Bearer", "expires_in": 3600,
+   "refresh_token": "phr_…", "scope": "read write"}
+  ```
+
+  with `Cache-Control: no-store`. Errors are 400 `{"error":
+  "invalid_grant" | "invalid_request" | "invalid_client" |
+  "invalid_scope" | "invalid_target" | "unsupported_grant_type",
+  "error_description"}`.
+- Tokens: access `pho_` and refresh `phr_`, each followed by 43 base62
+  characters. A code lasts 10 minutes and works once; an access token 1
+  hour; a refresh token 30 days, replaced on every use. Presenting a used
+  refresh token revokes the grant. `POST /oauth/revoke` with `token`
+  (either kind) answers 200 whether or not the token existed.

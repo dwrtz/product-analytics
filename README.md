@@ -14,8 +14,10 @@ page, cost estimate and alerts. Events live in SQLite Durable Objects sharded by
 month, so a project is not limited to 10 GB and every count stays exact.
 
 **Spec:** [spekkr.com/dwrtz/product-analytics](https://spekkr.com/dwrtz/product-analytics/)
-(version 0.6.0, also in [`spec/`](spec/)). This repo is the reference
-implementation of that spec. To build your own from the spec, tell a coding
+(version 0.7.0, also in [`spec/`](spec/)). This repo is the reference
+implementation of that spec up to 0.6.0. Spec 0.7.0 adds an MCP server for
+AI agents (R33-R38); it is specified but not built here yet, so this build
+has no `/mcp` endpoint. To build your own from the spec, tell a coding
 agent:
 
 > Build the spec at https://spekkr.com/dwrtz/product-analytics/start.md
@@ -297,6 +299,8 @@ Settings shows the full snippet for your instance. With posthog-node:
   [`scripts/cold-prune.py`](scripts/cold-prune.py) deletes expired rows
   outside it.
 - Scale and load testing (no published numbers for 10M+ events a month).
+- The MCP server for AI agents from spec 0.7 (`spec/spec.md` R33-R38):
+  specified, not built yet.
 
 ## License
 

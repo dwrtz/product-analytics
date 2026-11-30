@@ -166,3 +166,97 @@ Work in this order. Finish each check before the next task.
     screen, `public_demo`), `scripts/shots-06.mjs`. Check: `shots06/`.
 42. **Upgrade a deployment.** Apply `0005_v06.sql`, deploy; set
     `PUBLIC_DEMO=1` only on a demo instance.
+
+0.7 (after 1-42):
+
+43. **Groundwork.** Add a `ROUTES` table to `api.ts` that `ownerApi`
+    dispatches on, with no change in behaviour. Export `runApi()`. Move
+    the console and network parsing to `shared/replay-panels.ts` and use
+    it in `replayPage`. Check: `npm test` and `npm run e2e` pass unchanged.
+44. **Compatibility probe (R38).** Before the real tools exist, record what
+    each client actually sends, to settle the points `research.md` "MCP
+    clients (0.7)" marks unverified. Build the endpoint skeleton (both
+    handshakes, JSON only, 405, one `echo` tool returning text, an image
+    and `structuredContent`), the OAuth skeleton (metadata, metadata
+    documents, registration, authorize with a stub consent, token) and
+    `MCP_TRACE`. Deploy it to a test instance and connect a Grok Bot
+    connector, a ChatGPT developer mode connector and a Responses API call.
+    Save the traces, tokens removed, as `tests/fixtures/clients/*.json`,
+    and write in `compat07.md` for each client: protocol version,
+    capabilities, registration path, redirect URI, scopes asked for,
+    `resource` sent or not, and whether the image and the annotations
+    reached the model. Check: the three fixtures exist; `compat07.md`
+    answers every unverified point or says why it cannot; any answer that
+    contradicts the spec is settled, and the spec updated, before task 45.
+45. **MCP endpoint and catalog (R33).** `worker/mcp/server.ts` (five
+    revisions, `server/discover`, lists, errors, 405, 421, Origin),
+    `catalog.ts` with every row and exclusion, and the four catalog tools
+    and `call_*`, using personal-key auth. Add
+    `scripts/gen-catalog-doc.mjs`. Check: `tests/mcp.test.ts`
+    "protocol", "results", "parity" and "operations"; MCP Inspector lists
+    the tools against `npm run dev` with a personal key.
+46. **Authorization (R34).** `0006_v07.sql`, `worker/oauth.ts`, the
+    metadata documents, metadata-document clients and registration,
+    `checkRedirectUri()`, PKCE, `resource`, `iss` on every response,
+    rotation, revoke and `securitySchemes`. Add the Authorize screen and
+    Account "Connected apps". Check: `tests/mcp-auth.test.ts`; the
+    registration and token parts of `tests/mcp-compat.test.ts`; Claude
+    Code connects with OAuth against `npm run dev`.
+47. **Safety (R37).** Classes and `classify`, scopes and project binding,
+    the scope error with `mcp/www_authenticate`, confirmations (token,
+    and forms for 2026-07-28), the two rate-limit bindings, clipping and
+    the captured-data marker, audit with its 90-day cleanup, and metering
+    with "MCP calls" on Usage. Check: `tests/mcp-safety.test.ts`.
+48. **Plots (R35).** `shared/chart.ts` with stored SVG fixtures,
+    `worker/png.ts` with resvg-wasm and the font, `worker/plots.ts`
+    (storage, routes, expiry, project delete), the `plot` tool for all
+    five sources with its text-first result, and the Plot screen. Check:
+    `tests/plots.test.ts` (minus `save_plot`); the Worker bundle stays
+    under 10 MB.
+49. **Saved plots (R35).** `SQLChart` and `StaticChart` in the store,
+    `/query`, the Insight editor and dashboard tiles, `save_plot`, and the
+    Plot screen's save. Check: the `save_plot` tests; the new tiles in
+    `shots07/`.
+50. **Agent analysis (R36).** `explain_change`, `summarize_recording`,
+    `recordings.console` and `recordings.network`,
+    `projects.verify_installation`, `flags.evaluate` and
+    `projects.snippet`; `run_query` and `run_sql` with `render`. Check:
+    `tests/mcp-analysis.test.ts`.
+51. **Resources, prompts, search and demo (R33, R34, R38).** The four
+    resources and `get_schema`'s `docs`, the four prompts and
+    `playbooks.get`, `search` and `fetch`, and `/mcp/demo`. Check: their
+    tests, including the fixture comparison of `search` and `fetch`; MCP
+    Inspector reads the docs resource and runs `weekly_report`.
+52. **End to end and docs.** `e2e/mcp.ts`; a README section "Connect an
+    agent" covering Grok Bot, ChatGPT, the Responses API, Claude, Claude
+    Code, Cursor and a personal key in a header (R38). Check: `npm run
+    e2e:mcp` passes.
+53. **Client compatibility (R38).** On a deployed test instance, with
+    `MCP_TRACE=1`:
+    - **Responses API:** `npm run compat:responses` with a `phx_` key,
+      then once more with an OAuth access token taken from a grant.
+    - **ChatGPT:** in developer mode, add `<SITE_URL>/mcp` with OAuth;
+      sign in and choose "Read, change and delete"; ask for last week's
+      signups, a plot of them, and to delete a test flag; check that the
+      text names the numbers and the Plot link, that ChatGPT asks before
+      `call_destructive`, and that the preview comes before the delete.
+      Add
+      `/mcp/demo` with "No authentication" and run `search` then `fetch`
+      for a demo insight. Try deep research on "our signup trend" and
+      check that it cites an insight URL.
+    - **Grok Bot:** in Connect apps, choose "Add a custom connector",
+      type "Remote HTTPS", Server URL `<SITE_URL>/mcp`, "Add plugin", then
+      Authenticate; ask for the same three things;
+      check the tools appear and the delete waits for the preview. Add a
+      second connector with the header `Authorization: Bearer phx_…` and
+      no OAuth, and run one query.
+    - Claude Code, MCP Inspector and one desktop client (`design.md`
+      "Tests (0.7)").
+
+    Check: every step passes; `compat07.md` records date, client and
+    version where shown, protocol version from the trace, and the result;
+    screenshots are in `shots07/`; fixtures are re-recorded if anything
+    changed since task 44.
+54. **Upgrade a deployment.** Apply `0006_v07.sql`, add the two
+    `ratelimits` bindings, and deploy. Existing personal keys work on
+    `/mcp` right away; nothing changes for the SDKs.
