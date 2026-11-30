@@ -42,6 +42,25 @@ describe('metadata and registration', () => {
     expect(loop.status).toBe(201);
   });
 
+  it('omits null client metadata when Grok Bot registers without a name or URIs', async () => {
+    const res = await call('/oauth/register', { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.50' }, body: JSON.stringify({ redirect_uris: ['https://example.com/cb'] }) });
+    expect(res.status).toBe(201);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body).not.toHaveProperty('client_name');
+    expect(body).not.toHaveProperty('client_uri');
+    expect(body).not.toHaveProperty('logo_uri');
+    expect(Object.values(body)).not.toContain(null);
+    const empty = await call('/oauth/register', { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.50' }, body: JSON.stringify({ redirect_uris: ['https://example.com/cb-empty'], client_uri: '', logo_uri: '' }) });
+    expect(empty.status).toBe(201);
+    const emptyBody = await empty.json() as Record<string, unknown>;
+    expect(emptyBody).not.toHaveProperty('client_name');
+    expect(emptyBody).not.toHaveProperty('client_uri');
+    expect(emptyBody).not.toHaveProperty('logo_uri');
+    const named = await call('/oauth/register', { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.50' }, body: JSON.stringify({ redirect_uris: ['https://example.com/cb-named'], client_name: 'Grok', client_uri: 'https://example.com', logo_uri: 'https://example.com/logo.png' }) });
+    expect(named.status).toBe(201);
+    expect(await named.json()).toMatchObject({ client_name: 'Grok', client_uri: 'https://example.com', logo_uri: 'https://example.com/logo.png' });
+  });
+
   it('stops an address after 10 registrations in an hour', async () => {
     let last = 0;
     for (let i = 0; i < 11; i++) {
