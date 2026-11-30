@@ -274,12 +274,12 @@ Source paths are in `PostHog/posthog-foss` at commit `0f73d659`
 
 ## MCP clients (0.7)
 
-The MCP server (`spec.md` R33-R38) must work with three clients it cannot
-test in CI: a Grok Bot connector, ChatGPT (developer mode or an app) and
-the OpenAI Responses API `mcp` tool. Its design rests on these sources,
-read on 30 Nov 2026; the codes are the ones `design.md` "MCP client
-compatibility" cites. Where no source settles a point it is marked
-*unverified*, and the server is designed to work either way.
+The MCP server (`spec.md` R33-R38) must work with two clients it cannot
+test in CI: a Grok Bot connector and ChatGPT (developer mode or an app).
+Its design rests on these sources, read on 30 Nov 2026; the codes are the
+ones `design.md` "MCP client compatibility" cites. Where no source settles
+a point it is marked *unverified*, and the server is designed to work
+either way.
 
 - **[G1]** Grok Bot, "Computer and apps" (custom connectors: Remote HTTPS
   URL, optional HTTP headers, optional OAuth client id and secret,
@@ -312,38 +312,28 @@ compatibility" cites. Where no source settles a point it is marked
   `none`, `client_secret_basic`, `client_secret_post`,
   `private_key_jwt`), also connected to Grok Bot:
   https://mcp.cloudflare.com/.well-known/oauth-authorization-server
-- **[O1]** OpenAI, "Connectors and MCP servers" (Responses API `mcp` tool:
-  `server_url`, `authorization`, `allowed_tools`, `require_approval`,
-  `mcp_list_tools`, `mcp_approval_request`; Streamable HTTP and SSE):
-  https://platform.openai.com/docs/guides/tools-connectors-mcp
-- **[O2]** OpenAI Apps SDK, "Authentication" (protected resource
+- **[O1]** OpenAI Apps SDK, "Authentication" (protected resource
   metadata, RFC 8414 or OpenID discovery, metadata documents with `none`
   or `private_key_jwt`, registration, S256, `resource`, `iss` in every
   response, the two redirect URIs, `securitySchemes`,
   `mcp/www_authenticate`, profile tool):
   https://developers.openai.com/apps-sdk/build/auth
-- **[O3]** OpenAI, "Add custom MCP server" (ChatGPT: SSE and streaming
+- **[O2]** OpenAI, "Add custom MCP server" (ChatGPT: SSE and streaming
   HTTP; OAuth, no auth, mixed; no custom keys; `search` and `fetch` not
   required for custom servers but used by deep research; write tools ask
   unless `readOnlyHint`; approval remembered per conversation; first 512
   characters of instructions):
   https://developers.openai.com/api/docs/guides/custom-mcp-server
-- **[O4]** OpenAI Apps SDK reference (`structuredContent`,
+- **[O3]** OpenAI Apps SDK reference (`structuredContent`,
   `outputSchema`, tool `_meta`): https://developers.openai.com/apps-sdk/reference
-- **[O5]** OpenAI, "Build an MCP server" (examples with the official SDKs
+- **[O4]** OpenAI, "Build an MCP server" (examples with the official SDKs
   in stateless JSON mode; elicitation mentioned without a statement of
   ChatGPT support): https://developers.openai.com/plugins/build/mcp-server
-- **[O6]** OpenAI Python SDK, Responses `mcp` tool type (`headers`,
-  `authorization`, `allowed_tools`, `defer_loading`):
-  https://github.com/openai/openai-python/blob/main/src/openai/types/responses/tool_param.py,
-  and "Realtime with tools" (`authorization` and `headers.Authorization`
-  together are rejected):
-  https://developers.openai.com/api/docs/guides/realtime-mcp
-- **[O7]** OpenAI community, "ChatGPT connector returns empty {} for MCP
+- **[O5]** OpenAI community, "ChatGPT connector returns empty {} for MCP
   tool results with type: image" (OpenAI staff answer, 22 Apr 2026: return
   text and `structuredContent` too):
   https://community.openai.com/t/chatgpt-connector-returns-empty-for-mcp-tool-results-with-type-image-while-same-tool-works-in-mcp-inspector/1375446
-- **[O8]** OpenAI, "Building MCP servers" (`search` and `fetch` shapes):
+- **[O6]** OpenAI, "Building MCP servers" (`search` and `fetch` shapes):
   https://developers.openai.com/api/docs/mcp
 
 **Still unverified.** Task 44 (`tasks.md`, the client probe) records each
@@ -357,10 +347,6 @@ that contradicts the design is settled before task 45:
   `POST`; limits on tool count and result size.
 - ChatGPT: protocol revision sent; elicitation from a server that keeps
   no session; a tool-count limit; a result-size limit.
-- Responses API: protocol revision sent; whether image items reach the
-  model; result-size limit; whether `authorization` is sent as
-  `Bearer <value>` (the server accepts only that form, so a raw value
-  would fail; task 53 checks it, and `headers` is the fallback).
 
 ## Licensing
 
@@ -489,16 +475,16 @@ that contradicts the design is settled before task 45:
 The MCP server was specified with fourteen open questions; these are the
 answers, each with the reason.
 
-- **Tool surface.** 15 tools rather than one tool per operation (about
-  110, some 40k tokens of definitions in every conversation) or one
+- **Tool surface.** 15 tools rather than one tool per operation (about 110,
+  some 40k tokens of definitions in every conversation) or one
   command-string tool. Eight do the common jobs directly (schema, query,
   SQL, plot, save plot, explain, recording summary, list projects); two
   find and describe operations; `call_read`, `call_write` and
   `call_destructive` run any of the 111 operations; `search` and `fetch`
-  serve ChatGPT's deep research. Splitting calls by risk lets every
-  client tell reads from changes: ChatGPT asks before any tool not marked
-  read-only, and a Responses API caller sets `require_approval` per tool
-  name.
+  serve ChatGPT's deep research. Splitting calls by risk lets every client
+  tell reads from changes: ChatGPT asks before any tool not marked
+  read-only, and a person or an approval rule can allow one tool name
+  without the others.
 - **Plot links.** A plot's page opens only for people signed in to the
   instance (and for anyone on a `public_demo` project). A public
   per-plot link would carry data outside the instance; it is out of
@@ -528,18 +514,18 @@ answers, each with the reason.
   Browser Rendering would cost more, be slower and add a binding.
 - **Protocol revisions and transport.** Streamable HTTP with plain JSON
   responses, answering every published revision (2024-11-05, 2025-03-26,
-  2025-06-18 and 2025-11-25 through `initialize`, and 2026-07-28). None of
-  the three release-blocking clients documents which revision it speaks,
-  so no feature depends on the newest one, and the older handshakes cost
-  a few lines. No response is an SSE stream, because nothing shows that
-  every client handles one; progress notifications are dropped. The old
-  HTTP+SSE transport is not served: both OpenAI clients accept Streamable
-  HTTP.
+  2025-06-18 and 2025-11-25 through `initialize`, and 2026-07-28). Neither
+  release-blocking client documents which revision it speaks, so no feature
+  depends on the newest one, and the older handshakes cost a few lines. No
+  response is an SSE stream, because nothing shows that every client
+  handles one; progress notifications are dropped. The old HTTP+SSE
+  transport is not served: ChatGPT accepts Streamable HTTP, and a Grok Bot
+  connector works with it [G4].
 - **Credentials over MCP.** Personal API keys (`phx_`) work as MCP bearer
-  tokens, because the Responses API, Grok Bot connector headers, Claude
-  Code, Cursor and CI can send one; ChatGPT cannot, so it uses OAuth.
-  Neither keys nor OAuth grants can be created, listed or revoked over
-  MCP: only a person in the web app manages credentials.
+  tokens, because a Grok Bot connector (as a header), Claude Code, Cursor
+  and CI can send one; ChatGPT cannot, so it uses OAuth. Neither keys nor
+  OAuth grants can be created, listed or revoked over MCP: only a person in
+  the web app manages credentials.
 - **Public demo over MCP.** With `PUBLIC_DEMO=1`, `/mcp/demo` serves the
   read tools over demo projects without sign-in. It is a separate URL so
   that `/mcp` always answers 401, which is what starts a client's

@@ -18,7 +18,7 @@
     "self-hosted",
     "cloudflare workers"
   ],
-  "version": "0.7.0",
+  "version": "0.7.1",
   "author": {
     "id": "dwrtz",
     "name": "David Wurtz"
@@ -70,7 +70,7 @@
   "files": [
     {
       "path": "spec.md",
-      "about": "Requirements R1-R38 (0.2: event shards, replay, experiments, surveys; 0.3: actions, cohorts, heatmaps, SQL, local evaluation, continuity, survey targeting, replay settings, no row limits; 0.4: optional Basin / Iceberg cold tier queried from SQL; 0.5: error tracking with source maps, usage caps, sampling, usage page, cost estimate and alerts; 0.6: LLM analytics (R31), public demo (R32), releases, merge/split, assignment, grouping and suppression rules, retroactive symbolication, server stacks, cold Trends, request and dropped-past-cap counters; 0.7: MCP server for AI agents with UI parity (R33), OAuth (R34), on-the-fly plots (R35), agent analysis (R36), safety (R37) and Grok Bot / ChatGPT / OpenAI Responses API compatibility (R38)) with acceptance checks, scope and definition of done."
+      "about": "Requirements R1-R38 (0.2: event shards, replay, experiments, surveys; 0.3: actions, cohorts, heatmaps, SQL, local evaluation, continuity, survey targeting, replay settings, no row limits; 0.4: optional Basin / Iceberg cold tier queried from SQL; 0.5: error tracking with source maps, usage caps, sampling, usage page, cost estimate and alerts; 0.6: LLM analytics (R31), public demo (R32), releases, merge/split, assignment, grouping and suppression rules, retroactive symbolication, server stacks, cold Trends, request and dropped-past-cap counters; 0.7: MCP server for AI agents with UI parity (R33), OAuth (R34), on-the-fly plots (R35), agent analysis (R36), safety (R37) and Grok Bot and ChatGPT compatibility (R38)) with acceptance checks, scope and definition of done."
     },
     {
       "path": "protocol.md",
@@ -113,9 +113,14 @@
   "lineage": {},
   "changelog": [
     {
+      "version": "0.7.1",
+      "date": "2026-11-30",
+      "note": "The OpenAI Responses API was dropped as a target client: the supported MCP clients are Grok Bot connectors and ChatGPT. Removed its compatibility checks, probe, release step, README config and sources; the design choices it justified (personal keys over MCP, tools split by risk, playbooks.get) stay, justified by the two remaining clients."
+    },
+    {
       "version": "0.7.0",
       "date": "2026-11-30",
-      "note": "Spec only; the reference build implements up to 0.6.0. MCP server for AI agents (R33-R38): POST /mcp over Streamable HTTP with JSON responses, every MCP revision from 2024-11-05 to 2026-07-28, 15 tools reaching 111 operations that cover everything the web app does, plus on-the-fly plots (PNG/SVG, saved as SQL chart or snapshot insights), explain_change, recording summaries, installation checks and OpenAI-style search and fetch. Personal API keys or OAuth 2.1 (Client ID Metadata Documents or registration, PKCE S256, iss, three scopes, Authorize screen, Connected apps). Every destructive or live-traffic call previews first and needs a single-use confirm token; rate limits, output caps, untrusted-data marking and an audit log. Built to work with Grok Bot connectors, ChatGPT and the OpenAI Responses API, verified by a real-client probe (task 44) and release checks (task 53). design.md's owner API table is complete again. Upgrade (when built): apply D1 migration 0006_v07.sql and add the MCP_CALLS and MCP_HEAVY rate-limit bindings."
+      "note": "Spec only; the reference build implements up to 0.6.0. MCP server for AI agents (R33-R38): POST /mcp over Streamable HTTP with JSON responses, every MCP revision from 2024-11-05 to 2026-07-28, 15 tools reaching 111 operations that cover everything the web app does, plus on-the-fly plots (PNG/SVG, saved as SQL chart or snapshot insights), explain_change, recording summaries, installation checks and OpenAI-style search and fetch. Personal API keys or OAuth 2.1 (Client ID Metadata Documents or registration, PKCE S256, iss, three scopes, Authorize screen, Connected apps). Every destructive or live-traffic call previews first and needs a single-use confirm token; rate limits, output caps, untrusted-data marking and an audit log. Built to work with Grok Bot connectors and ChatGPT, verified by a real-client probe (task 44) and release checks (task 53). design.md's owner API table is complete again. Upgrade (when built): apply D1 migration 0006_v07.sql and add the MCP_CALLS and MCP_HEAVY rate-limit bindings."
     },
     {
       "version": "0.6.0",
