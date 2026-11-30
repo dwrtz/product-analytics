@@ -42,6 +42,16 @@ describe('explain_change', () => {
       expect(short.structuredContent.data_problems.some((d: any) => d.kind === 'retention')).toBe(true);
       const funnel = await client.callTool({ name: 'explain_change', arguments: { project_id: p.id, query: { kind: 'FunnelsQuery', series: [] } } }) as any;
       expect(funnel.isError).toBe(true);
+      for (const day of mondays) {
+        const ts = `${day}T13:00:00.000Z`;
+        const rows = Array.from({ length: 20 }, (_, i) => { const r = normalize({ event: 'purchased', distinct_id: `p${day}-${i}`, timestamp: ts, properties: { $browser: 'Chrome' } }, { now: Date.parse(ts), sentAt: null, ip: null, geo: {} }, { v1: false, anonymizeIps: false }); if ('drop' in r) throw new Error(r.drop); return r; });
+        await storeFor(E, p.id).ingest(rows);
+      }
+      const both = { kind: 'TrendsQuery', series: [{ kind: 'EventsNode', event: '$pageview', math: 'total' }, { kind: 'EventsNode', event: 'purchased', math: 'total' }], interval: 'day', dateRange: { date_from: '2026-10-01', date_to: '2026-11-30' } };
+      const purchases = await client.callTool({ name: 'explain_change', arguments: { project_id: p.id, query: both, series: 1, at: '2026-11-16', dimensions: ['$browser'] } }) as any;
+      const purchaseChrome = purchases.structuredContent.contributors.find((c: any) => c.dimension === '$browser' && c.value === 'Chrome');
+      expect(Math.abs(purchaseChrome?.change ?? 0)).toBeLessThan(1);
+      expect(Math.abs(purchases.structuredContent.change)).toBeLessThan(1);
     } finally { await client.close(); }
   });
 });

@@ -58,7 +58,8 @@ export async function explainChange(env: Env, project: ProjectRow, body: any) {
   const contributors: any[] = [];
   if (!valueOnly) {
     const runs = await Promise.all(dims.map(async dim => {
-      const q = { ...extended, breakdownFilter: { breakdown: dim, breakdown_type: dim.startsWith('$') && !['$browser', '$os', '$device_type', '$pathname', '$referring_domain', '$lib', '$lib_version'].includes(dim) ? 'event' : 'event', breakdown_limit: 25 } };
+      const selected = Array.isArray(extended.series) ? extended.series[seriesIdx] : undefined;
+      const q = { ...extended, series: selected ? [selected] : extended.series, breakdownFilter: { breakdown: dim, breakdown_type: dim.startsWith('$') && !['$browser', '$os', '$device_type', '$pathname', '$referring_domain', '$lib', '$lib_version'].includes(dim) ? 'event' : 'event', breakdown_limit: 25 } };
       // Person properties are the ones the definitions list as person. Default the known event ones to event.
       const defs = await store.definitions();
       const person = (defs.properties as any[]).some(p => p.kind === 'person' && p.name === dim) && !(defs.properties as any[]).some(p => p.kind === 'event' && p.name === dim);

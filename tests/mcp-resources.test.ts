@@ -47,6 +47,25 @@ describe('search and fetch fixture', () => {
   });
 });
 
+describe('plot resources', () => {
+  it('hides a private plot from the public demo', async () => {
+    const { cookie, p } = await owner('Private plot');
+    const plot = await (await call(`/api/projects/${p.id}/plots`, { method: 'POST', cookie, body: JSON.stringify({ source: 'data', columns: ['day', 'n'], rows: [['Mon', 1]], chart: { type: 'number', title: 'Secret' } }) })).json() as any;
+    const uri = `analytics://projects/${p.id}/plots/${plot.plot_id}`;
+    const prev = (env as any).PUBLIC_DEMO;
+    (env as any).PUBLIC_DEMO = '1';
+    try {
+      const hidden = await rpc('/mcp/demo', { jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri } });
+      expect(hidden.json.result.isError).toBe(true);
+      expect(hidden.json.result.contents[0].text).toBe('No such plot.');
+      await call(`/api/projects/${p.id}`, { method: 'PATCH', cookie, body: JSON.stringify({ public_demo: true }) });
+      const shown = await rpc('/mcp/demo', { jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri } });
+      expect(shown.json.result.isError).toBeUndefined();
+      expect(shown.json.result.contents[0].mimeType).toBe('image/png');
+    } finally { (env as any).PUBLIC_DEMO = prev; }
+  });
+});
+
 describe('public demo', () => {
   it('is absent until PUBLIC_DEMO is on, then serves read tools only', async () => {
     expect((await rpc('/mcp/demo', { jsonrpc: '2.0', id: 1, method: 'ping', params: {} })).status).toBe(404);

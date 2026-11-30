@@ -106,8 +106,11 @@ async function readResource(env: Env, auth: McpAuth, uri: string) {
   }
   const plot = /^analytics:\/\/projects\/(\d+)\/plots\/([^/]+)$/.exec(uri);
   if (plot) {
-    if (auth.projectId && auth.projectId !== +plot[1]) return { contents: [{ uri, mimeType: 'text/plain', text: 'No such plot.' }], isError: true };
-    const rec = await readPlot(env, +plot[1], plot[2]);
+    const pid = +plot[1];
+    if (auth.projectId && auth.projectId !== pid) return { contents: [{ uri, mimeType: 'text/plain', text: 'No such plot.' }], isError: true };
+    const project = await env.DB.prepare('SELECT public_demo FROM projects WHERE id = ?').bind(pid).first<{ public_demo?: number }>();
+    if (!project || (auth.demo && !project.public_demo)) return { contents: [{ uri, mimeType: 'text/plain', text: 'No such plot.' }], isError: true };
+    const rec = await readPlot(env, pid, plot[2]);
     if (!rec) return { contents: [{ uri, mimeType: 'text/plain', text: 'No such plot.' }], isError: true };
     const png = await env.REPLAY.get(`plots/${plot[1]}/${plot[2]}/chart.png`);
     const bytes = png ? new Uint8Array(await png.arrayBuffer()) : new Uint8Array();

@@ -5,6 +5,7 @@ const PROJECT_DESTRUCTIVE = ['retention_days', 'anonymize_ips', 'autocapture_opt
 
 export function classifyOf(name: string, args: Record<string, unknown>, current: any): OpClass {
   if (name === 'projects.update') return PROJECT_DESTRUCTIVE.some(k => args[k] !== undefined) ? 'destructive' : 'write';
+  if (name === 'flags.create') return args.active === false ? 'write' : 'destructive';
   if (name === 'flags.update') {
     const on = !!current?.active;
     if (args.active === true) return 'destructive';
@@ -19,7 +20,7 @@ export function classifyOf(name: string, args: Record<string, unknown>, current:
     if (args.enabled === false) return 'write';
     return 'destructive';
   }
-  if (name === 'experiments.update' && args.action) return 'destructive';
+  if ((name === 'experiments.create' || name === 'experiments.update' || name === 'surveys.create') && args.action) return 'destructive';
   return 'write';
 }
 

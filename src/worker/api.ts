@@ -157,7 +157,14 @@ async function ownerApi(req: Request, env: Env, url: URL, path: string, m: strin
   if (mm && m === 'DELETE') { await env.DB.prepare('DELETE FROM personal_api_keys WHERE id = ? AND user_id = ?').bind(+mm[1], user.id).run(); return json({ ok: true }); }
 
   if (path === '/api/projects') {
-    if (m === 'GET') return json((await env.DB.prepare('SELECT * FROM projects ORDER BY id').all<ProjectRow>()).results.map(projectOut));
+    if (m === 'GET') {
+      const rows = (await env.DB.prepare('SELECT * FROM projects ORDER BY id').all<ProjectRow>()).results;
+      // A project-bound OAuth grant sends x-pa-project. It can only narrow this list (R37).
+      const only = req.headers.get('x-pa-project');
+      const list = only ? rows.filter(p => p.id === Number(only)) : rows;
+      if (only && !list.length) throw new HttpError(404, 'not_found', 'No such project.');
+      return json(list.map(projectOut));
+    }
     if (m === 'POST') {
       const b = await readJson(req);
       const name = String(b.name ?? '').trim().slice(0, 100) || 'Default project';

@@ -1721,21 +1721,21 @@ Generated from `src/worker/mcp/catalog.ts`. Do not edit by hand; run `node scrip
 | `sql.run` | read, heavy | POST | `/api/projects/:project_id/sql` |
 | `flags.list` | read | GET | `/api/projects/:project_id/feature_flags` |
 | `flags.get` | read | GET | `/api/projects/:project_id/feature_flags/:id` |
-| `flags.create` | write | POST | `/api/projects/:project_id/feature_flags` |
+| `flags.create` | dynamic | POST | `/api/projects/:project_id/feature_flags` |
 | `flags.update` | dynamic | PATCH | `/api/projects/:project_id/feature_flags/:id` |
 | `flags.delete` | destructive | DELETE | `/api/projects/:project_id/feature_flags/:id` |
 | `experiments.list` | read | GET | `/api/projects/:project_id/experiments` |
 | `experiments.get` | read | GET | `/api/projects/:project_id/experiments/:id` |
 | `experiments.results` | read | GET | `/api/projects/:project_id/experiments/:id/results` |
-| `experiments.create` | write | POST | `/api/projects/:project_id/experiments` |
-| `experiments.update` | write | PATCH | `/api/projects/:project_id/experiments/:id` |
+| `experiments.create` | dynamic | POST | `/api/projects/:project_id/experiments` |
+| `experiments.update` | dynamic | PATCH | `/api/projects/:project_id/experiments/:id` |
 | `experiments.launch` | destructive | PATCH | `/api/projects/:project_id/experiments/:id` |
 | `experiments.stop` | destructive | PATCH | `/api/projects/:project_id/experiments/:id` |
 | `experiments.delete` | destructive | DELETE | `/api/projects/:project_id/experiments/:id` |
 | `surveys.list` | read | GET | `/api/projects/:project_id/surveys` |
 | `surveys.get` | read | GET | `/api/projects/:project_id/surveys/:id` |
 | `surveys.results` | read | GET | `/api/projects/:project_id/surveys/:id/results` |
-| `surveys.create` | write | POST | `/api/projects/:project_id/surveys` |
+| `surveys.create` | dynamic | POST | `/api/projects/:project_id/surveys` |
 | `surveys.update` | dynamic | PATCH | `/api/projects/:project_id/surveys/:id` |
 | `surveys.launch` | destructive | PATCH | `/api/projects/:project_id/surveys/:id` |
 | `surveys.stop` | destructive | PATCH | `/api/projects/:project_id/surveys/:id` |

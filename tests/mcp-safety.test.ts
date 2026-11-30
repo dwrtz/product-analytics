@@ -44,6 +44,38 @@ describe('scopes and confirmations', () => {
     } finally { await admin.close(); }
   });
 
+  it('keeps a project-bound grant on that project, and live flag or experiment changes off the write tool', async () => {
+    const { cookie, p } = await owner('Bound');
+    const other = await (await call('/api/projects', { method: 'POST', cookie, body: JSON.stringify({ name: 'Other', timezone: 'UTC' }) })).json() as any;
+    const reg = await (await call('/oauth/register', { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.50' }, body: JSON.stringify({ redirect_uris: ['https://example.com/cb'], client_name: 'Bound' }) })).json() as any;
+    const { verifier, challenge } = await pkce();
+    const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: 'https://example.com/cb', code_challenge: challenge, code_challenge_method: 'S256', scope: 'read write destructive' });
+    const allowed = await (await call('/api/oauth/decide', { method: 'POST', cookie, body: JSON.stringify({ request: q.toString(), allow: true, scope: 'read write', project_id: p.id }) })).json() as any;
+    const code = new URL(allowed.redirect).searchParams.get('code')!;
+    const token = await (await call('/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: 'https://example.com/cb', client_id: reg.client_id, code_verifier: verifier }) })).json() as any;
+    const client = await mcpClient(token.access_token);
+    try {
+      const listed = await client.callTool({ name: 'call_read', arguments: { operation: 'projects.list', args: {} } }) as any;
+      expect(listed.structuredContent.results.map((r: any) => r.id)).toEqual([p.id]);
+      expect(JSON.stringify(listed.structuredContent)).not.toContain(other.api_token);
+      const live = await client.callTool({ name: 'call_write', arguments: { operation: 'flags.create', project_id: p.id, args: { key: 'live-flag' } } }) as any;
+      expect(live.structuredContent.error).toBe('wrong_tool');
+      expect(live.structuredContent.detail).toContain('call_destructive');
+      const off = await client.callTool({ name: 'call_write', arguments: { operation: 'flags.create', project_id: p.id, args: { key: 'off-flag', active: false, filters: { groups: [{ properties: [], rollout_percentage: 100 }] } } } }) as any;
+      expect(off.isError).toBeUndefined();
+      expect(off.structuredContent.active).toBe(false);
+      const exp = await (await call(`/api/projects/${p.id}/experiments`, { method: 'POST', cookie, body: JSON.stringify({ name: 'Checkout', feature_flag_key: 'checkout-bound', metrics: [] }) })).json() as any;
+      const launch = await client.callTool({ name: 'call_write', arguments: { operation: 'experiments.update', project_id: p.id, args: { id: exp.id, action: 'launch' } } }) as any;
+      expect(launch.structuredContent.error).toBe('wrong_tool');
+      const created = await client.callTool({ name: 'call_write', arguments: { operation: 'experiments.create', project_id: p.id, args: { name: 'Now', feature_flag_key: 'now-bound', action: 'launch' } } }) as any;
+      expect(created.structuredContent.error).toBe('wrong_tool');
+      const survey = await client.callTool({ name: 'call_write', arguments: { operation: 'surveys.create', project_id: p.id, args: { name: 'NPS', action: 'launch' } } }) as any;
+      expect(survey.structuredContent.error).toBe('wrong_tool');
+      const still = await (await call(`/api/projects/${p.id}/experiments/${exp.id}`, { cookie })).json() as any;
+      expect(still.status).toBe('draft');
+    } finally { await client.close(); }
+  });
+
   it('previews a project delete with its name and counts, and will not delete on the wrong name', async () => {
     const { cookie, p } = await owner('Doomed');
     const key = await personalKey(cookie);
